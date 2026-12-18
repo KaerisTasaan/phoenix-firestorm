@@ -4,6 +4,16 @@
 
 This repository contains the official source code for the Firestorm viewer.
 
+# KaerisTasaan fork
+
+This repository is the KaerisTasaan fork of Firestorm. Cursor starts agents from `master`, so `master` holds the Cursor startup files in `.cursor/`.
+
+The installed viewer is Firestorm release `Firestorm_Release_7.2.5.81788`. The `fork` branch starts at that release tag and holds the KaerisTasaan work. `master` can advance. `fork` stays on the release tag.
+
+To bring `master` forward, merge the new Firestorm line, or remove this KaerisTasaan commit and add it again on top of the new `master`.
+
+See [docs/kaeristasaan-fork.md](docs/kaeristasaan-fork.md).
+
 ## Open Source
 
 Firestorm is a third party viewer derived from the official [Second Life](https://github.com/secondlife/viewer) client. The client codebase has been open source since 2007 and is available under the LGPL license.
