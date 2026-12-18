@@ -2,7 +2,27 @@
 
 **[Firestorm](https://www.firestormviewer.org) is a free client for 3D virtual worlds such as Second Life and various OpenSim worlds where users can create, connect and chat with others from around the world.**
 
-This repository contains the official source code for the Firestorm viewer.
+# KaerisTasaan fork
+
+This repository is a KaerisTasaan fork of [FirestormViewer/phoenix-firestorm](https://github.com/FirestormViewer/phoenix-firestorm). The official Firestorm source is [FirestormViewer/phoenix-firestorm](https://github.com/FirestormViewer/phoenix-firestorm).
+
+This fork exists to:
+
+- build Firestorm release `Firestorm_Release_7.2.5.81788` on Linux
+- add a bounded inventory MCP surface for the active Firestorm inventory panel
+
+Related forks:
+
+- [KaerisTasaan/phoenix-firestorm](https://github.com/KaerisTasaan/phoenix-firestorm): viewer source and inventory LEAP operations
+- [KaerisTasaan/outleap](https://github.com/KaerisTasaan/outleap): LEAP client and `firestorm-inventory-mcp`
+- [KaerisTasaan/fs-build-variables](https://github.com/KaerisTasaan/fs-build-variables): Firestorm build variables
+- [KaerisTasaan/autobuild](https://github.com/KaerisTasaan/autobuild): Firestorm Autobuild fork
+
+This branch adds the LEAP operations `getUIState`, `expandFolder`, `collapseFolder`, `selectObject`, `setFilter`, `setSort`, `setViewMode`, `getContextActions`, and `resolveLink`. See [docs/ui-inventory-mcp/README.md](docs/ui-inventory-mcp/README.md).
+
+The Linux baseline build uses [KaerisTasaan/fs-build-variables](https://github.com/KaerisTasaan/fs-build-variables) and [KaerisTasaan/autobuild](https://github.com/KaerisTasaan/autobuild). The default branch of this fork records that build in `.cursor/install.sh`.
+
+The upstream Firestorm notes follow.
 
 ## Open Source
 
