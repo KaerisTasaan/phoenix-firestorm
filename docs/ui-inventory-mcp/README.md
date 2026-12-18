@@ -8,14 +8,14 @@ The inventory MCP reads the active Firestorm inventory panel through LEAP. It ca
 
 ## Related forks
 
-- [KaerisTasaan/phoenix-firestorm](https://github.com/KaerisTasaan/phoenix-firestorm)
-- [KaerisTasaan/outleap](https://github.com/KaerisTasaan/outleap)
-- [KaerisTasaan/fs-build-variables](https://github.com/KaerisTasaan/fs-build-variables)
-- [KaerisTasaan/autobuild](https://github.com/KaerisTasaan/autobuild)
+- [KaerisTasaan/phoenix-firestorm `fork`](https://github.com/KaerisTasaan/phoenix-firestorm/tree/fork)
+- [KaerisTasaan/outleap `fork`](https://github.com/KaerisTasaan/outleap/tree/fork)
+- [KaerisTasaan/fs-build-variables `fork`](https://github.com/KaerisTasaan/fs-build-variables/tree/fork)
+- [KaerisTasaan/autobuild `fork`](https://github.com/KaerisTasaan/autobuild/tree/fork)
 
 ## Current code location
 
-This branch contains the viewer inventory LEAP operations.
+The `fork` branch starts at `Firestorm_Release_7.2.5.81788` and contains the viewer inventory LEAP operations.
 
 `LLInventoryListener` registers these operations:
 
@@ -33,8 +33,8 @@ This branch contains the viewer inventory LEAP operations.
 
 See [stage-1-readonly-contract.md](stage-1-readonly-contract.md) for the operation list that matches the viewer code.
 
-Outleap wrappers and `firestorm-inventory-mcp` live on branch [`change/ui-inventory-mcp-984c`](https://github.com/KaerisTasaan/outleap/tree/change/ui-inventory-mcp-984c). The MCP tools map to the nine viewer operations above.
+Outleap wrappers and `firestorm-inventory-mcp` live on the Outleap [`fork`](https://github.com/KaerisTasaan/outleap/tree/fork) branch. The MCP tools map to the nine viewer operations above.
 
 ## Build baseline
 
-The default branch of this fork builds `Firestorm_Release_7.2.5.81788` with `ReleaseFS_open` through `.cursor/install.sh`.
+The `fork` branch builds `Firestorm_Release_7.2.5.81788` with `ReleaseFS_open` through `.cursor/install.sh`.

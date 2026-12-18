@@ -13,14 +13,19 @@ This fork exists to:
 
 Related forks:
 
-- [KaerisTasaan/phoenix-firestorm](https://github.com/KaerisTasaan/phoenix-firestorm): viewer source and inventory LEAP operations
-- [KaerisTasaan/outleap](https://github.com/KaerisTasaan/outleap): LEAP client and `firestorm-inventory-mcp`
-- [KaerisTasaan/fs-build-variables](https://github.com/KaerisTasaan/fs-build-variables): Firestorm build variables
-- [KaerisTasaan/autobuild](https://github.com/KaerisTasaan/autobuild): Firestorm Autobuild fork
+- [KaerisTasaan/phoenix-firestorm `fork`](https://github.com/KaerisTasaan/phoenix-firestorm/tree/fork): viewer source and inventory LEAP operations
+- [KaerisTasaan/outleap `fork`](https://github.com/KaerisTasaan/outleap/tree/fork): LEAP client and `firestorm-inventory-mcp`
+- [KaerisTasaan/fs-build-variables `fork`](https://github.com/KaerisTasaan/fs-build-variables/tree/fork): Firestorm build variables
+- [KaerisTasaan/autobuild `fork`](https://github.com/KaerisTasaan/autobuild/tree/fork): Firestorm Autobuild fork
 
-This branch adds the LEAP operations `getUIState`, `expandFolder`, `collapseFolder`, `selectObject`, `setFilter`, `setSort`, `setViewMode`, `getContextActions`, and `resolveLink`. See [docs/ui-inventory-mcp/README.md](docs/ui-inventory-mcp/README.md).
+## Branch design
 
-The Linux baseline build uses [KaerisTasaan/fs-build-variables](https://github.com/KaerisTasaan/fs-build-variables) and [KaerisTasaan/autobuild](https://github.com/KaerisTasaan/autobuild). The default branch of this fork records that build in `.cursor/install.sh`.
+- `master` is the original Firestorm line. It can advance.
+- `fork` starts at `Firestorm_Release_7.2.5.81788` and holds all KaerisTasaan work.
+
+This `fork` branch adds the LEAP operations `getUIState`, `expandFolder`, `collapseFolder`, `selectObject`, `setFilter`, `setSort`, `setViewMode`, `getContextActions`, and `resolveLink`. See [docs/ui-inventory-mcp/README.md](docs/ui-inventory-mcp/README.md).
+
+`.cursor/install.sh` clones the Autobuild and build-variables forks and builds `ReleaseFS_open` from `Firestorm_Release_7.2.5.81788`.
 
 The upstream Firestorm notes follow.
 
