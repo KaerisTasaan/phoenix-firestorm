@@ -288,7 +288,7 @@ void LLInventoryListener::getUIState(LLSD const &data)
         }
         max_rows = static_cast<unsigned>(requested);
     }
-    Response state_response(panel->getInventoryMCPState(max_rows), data);
+    response.setResponse(panel->getInventoryMCPState(max_rows));
 }
 
 void LLInventoryListener::expandFolder(LLSD const &data)
@@ -299,7 +299,7 @@ void LLInventoryListener::expandFolder(LLSD const &data)
     {
         return response.error("The folder is unavailable in the active inventory panel");
     }
-    Response state_response(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE), data);
+    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
 }
 
 void LLInventoryListener::collapseFolder(LLSD const &data)
@@ -310,7 +310,7 @@ void LLInventoryListener::collapseFolder(LLSD const &data)
     {
         return response.error("The folder is unavailable in the active inventory panel");
     }
-    Response state_response(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE), data);
+    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
 }
 
 void LLInventoryListener::selectObject(LLSD const &data)
@@ -321,7 +321,7 @@ void LLInventoryListener::selectObject(LLSD const &data)
     {
         return response.error("The object is unavailable in the active inventory panel");
     }
-    Response state_response(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE), data);
+    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
 }
 
 void LLInventoryListener::setFilter(LLSD const &data)
@@ -333,7 +333,7 @@ void LLInventoryListener::setFilter(LLSD const &data)
         return response.error("The inventory panel or filter is unavailable");
     }
     panel->setInventoryMCPFilter(data["filter"].asString());
-    Response state_response(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE), data);
+    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
 }
 
 void LLInventoryListener::setSort(LLSD const &data)
@@ -345,7 +345,7 @@ void LLInventoryListener::setSort(LLSD const &data)
         return response.error("The inventory panel or sort order is unavailable");
     }
     panel->setInventoryMCPSort(static_cast<U32>(data["sort_order"].asInteger()));
-    Response state_response(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE), data);
+    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
 }
 
 void LLInventoryListener::setViewMode(LLSD const &data)
@@ -357,7 +357,7 @@ void LLInventoryListener::setViewMode(LLSD const &data)
     {
         return response.error("The inventory panel or view mode is unavailable");
     }
-    Response state_response(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE), data);
+    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
 }
 
 void LLInventoryListener::getContextActions(LLSD const &data)
