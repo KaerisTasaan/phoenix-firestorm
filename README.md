@@ -25,7 +25,7 @@ Related forks:
 
 This `fork` branch adds the LEAP operations `getUIState`, `expandFolder`, `collapseFolder`, `selectObject`, `setFilter`, `setSort`, `setViewMode`, `getContextActions`, and `resolveLink`. See [docs/ui-inventory-mcp/README.md](docs/ui-inventory-mcp/README.md).
 
-`.cursor/install.sh` clones the Autobuild and build-variables forks and builds `ReleaseFS_open` from `Firestorm_Release_7.2.5.81788`.
+`.cursor/install.sh` clones the Autobuild and build-variables forks and builds the current `fork` checkout with `ReleaseFS_open`, AVX2, the Second Life grid, and channel `Firestorm-Releasex64`.
 
 The upstream Firestorm notes follow.
 

@@ -9,12 +9,38 @@ AUTOBUILD_ROOT="${AUTOBUILD_ROOT:-$SRC_ROOT/autobuild}"
 AUTOBUILD_COMMIT="main"
 VENV_ROOT="${VENV_ROOT:-$HOME/.venvs/firestorm-build}"
 FIRESTORM_RELEASE_REF="Firestorm_Release_7.2.5.81788"
-BASELINE_LOG="${BASELINE_LOG:-$HOME/.cache/firestorm-baseline-releasefs-open.log}"
+BUILD_LOG="${BUILD_LOG:-$HOME/.cache/firestorm-fork-releasefs-open-avx2.log}"
+CONFIGURE_FLAGS=(--avx2 --no-opensim --chan Releasex64)
+BUILD_CACHE="$FIRESTORM_ROOT/build-linux-x86_64/CMakeCache.txt"
 
-mkdir -p "$SRC_ROOT" "$HOME/.config" "$(dirname "$BASELINE_LOG")"
+require_cache_flag() {
+    local expected="$1"
+    if ! grep -qx "$expected" "$BUILD_CACHE"; then
+        printf 'Build cache is missing %s.\n' "$expected" >&2
+        exit 1
+    fi
+}
+
+require_agreed_cache() {
+    require_cache_flag 'USE_AVX2_OPTIMIZATION:BOOL=ON'
+    require_cache_flag 'OPENSIM:BOOL=OFF'
+    require_cache_flag 'USE_KDU:BOOL=OFF'
+    require_cache_flag 'USE_FMODSTUDIO:BOOL=OFF'
+    require_cache_flag 'VIEWER_CHANNEL:STRING=Firestorm-Releasex64'
+}
+
+mkdir -p "$SRC_ROOT" "$HOME/.config" "$(dirname "$BUILD_LOG")"
+
+if [[ ! -f "$FIRESTORM_ROOT/indra/newview/llinventorylistener.cpp" ]]; then
+    printf 'Inventory LEAP listener is missing. Check out the fork branch.\n' >&2
+    exit 1
+fi
 
 git -C "$FIRESTORM_ROOT" fetch --tags origin
-git -C "$FIRESTORM_ROOT" checkout --detach "$FIRESTORM_RELEASE_REF"
+if ! git -C "$FIRESTORM_ROOT" merge-base --is-ancestor "$FIRESTORM_RELEASE_REF" HEAD; then
+    printf 'Current checkout does not contain %s.\n' "$FIRESTORM_RELEASE_REF" >&2
+    exit 1
+fi
 
 if [[ ! -d "$BUILD_VARIABLES_ROOT/.git" ]]; then
     git clone https://github.com/KaerisTasaan/fs-build-variables.git "$BUILD_VARIABLES_ROOT"
@@ -51,17 +77,21 @@ EOF
 (
     cd "$FIRESTORM_ROOT"
     {
-        printf 'Release ref: %s\n' "$FIRESTORM_RELEASE_REF"
-        printf 'Release commit: %s\n' "$(git rev-parse HEAD)"
+        printf 'Source commit: %s\n' "$(git rev-parse HEAD)"
+        printf 'Source branch: %s\n' "$(git rev-parse --abbrev-ref HEAD)"
+        printf 'Release ancestor: %s\n' "$FIRESTORM_RELEASE_REF"
+        printf 'Configure flags: %s\n' "${CONFIGURE_FLAGS[*]}"
         printf 'Started: %s\n' "$(date --iso-8601=seconds)"
-        /usr/bin/time -v "$VENV_ROOT/bin/autobuild" configure -A 64 -c ReleaseFS_open
-        /usr/bin/time -v "$VENV_ROOT/bin/autobuild" build -A 64 -c ReleaseFS_open
+        /usr/bin/time -v "$VENV_ROOT/bin/autobuild" configure -A 64 -c ReleaseFS_open -- "${CONFIGURE_FLAGS[@]}"
+        require_agreed_cache
+        /usr/bin/time -v "$VENV_ROOT/bin/autobuild" build -A 64 -c ReleaseFS_open -- "${CONFIGURE_FLAGS[@]}"
+        require_agreed_cache
         printf 'Completed: %s\n' "$(date --iso-8601=seconds)"
-    } 2>&1 | tee "$BASELINE_LOG"
+    } 2>&1 | tee "$BUILD_LOG"
 )
 
 printf 'Build environment ready.\n'
 printf 'Source: %s\n' "$FIRESTORM_ROOT"
 printf 'Build variables: %s\n' "$BUILD_VARIABLES_ROOT"
 printf 'Autobuild: %s\n' "$("$VENV_ROOT/bin/autobuild" --version)"
-printf 'Baseline log: %s\n' "$BASELINE_LOG"
+printf 'Build log: %s\n' "$BUILD_LOG"

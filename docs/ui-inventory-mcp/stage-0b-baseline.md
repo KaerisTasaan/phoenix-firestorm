@@ -32,7 +32,7 @@ The unmodified `ReleaseFS_open` configure and build passed:
 - Configure peak RSS: 225636 kB
 - Build peak RSS: 7807336 kB
 - Build exit status: 0
-- Package: `Phoenix-FirestormOS-private-cursor_LEGACY-7-2-5-81788.tar.xz`
+- Package: default OpenSim host-channel `ReleaseFS_open` archive for `7.2.5.81788`
 - Package size: 191 MB
 - Build tree size: 19 GB
 
