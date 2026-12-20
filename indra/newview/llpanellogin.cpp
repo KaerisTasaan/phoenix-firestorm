@@ -70,7 +70,6 @@
 #include "llfloatertos.h"
 #include "lltrans.h"
 #include "llglheaders.h"
-#include "llpanelloginlistener.h"
 #include "stringize.h"
 
 #if LL_WINDOWS
@@ -202,7 +201,6 @@ LLPanelLogin::LLPanelLogin(const LLRect &rect,
 :   LLPanel(),
     mCallback(callback),
     mCallbackData(cb_data),
-    mListener(std::make_unique<LLPanelLoginListener>(this)),
     mUsernameLength(0),
     mPasswordLength(0),
     mLocationLength(0),

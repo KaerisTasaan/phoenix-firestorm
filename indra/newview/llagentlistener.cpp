@@ -883,16 +883,16 @@ void LLAgentListener::applySessionDefaults(const LLSD& data)
 {
     Response response(LLSD(), data);
     const bool autorespond_before = mAgent.getAutorespond();
-    const bool unavailable_before = mAgent.getAFK();
+    const bool unavailable_before = gAgent.isDoNotDisturb();
     if (!autorespond_before)
     {
         mAgent.setAutorespond();
     }
     if (!unavailable_before)
     {
-        mAgent.setAFK();
+        gAgent.setDoNotDisturb(true);
     }
     response["autorespond"] = mAgent.getAutorespond();
-    response["unavailable"] = mAgent.getAFK();
-    response["result"] = (mAgent.getAutorespond() && mAgent.getAFK()) ? "completed" : "rejected";
+    response["unavailable"] = gAgent.isDoNotDisturb();
+    response["result"] = (mAgent.getAutorespond() && gAgent.isDoNotDisturb()) ? "completed" : "rejected";
 }

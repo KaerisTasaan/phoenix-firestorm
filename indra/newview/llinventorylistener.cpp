@@ -612,19 +612,11 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
             response->setResponse(llsd::map("result", "rejected"));
             return;
         }
-        LLSD state = panel->getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
-        LLUUID parent = gInventory.getRootFolderID();
-        if (state["selected"].size() > 0)
+        const LLUUID parent = panel->resolveInventoryPanelCreateParent(LLUUID::null);
+        if (parent.isNull())
         {
-            parent = state["selected"][0].asUUID();
-        }
-        else if (state.has("single_folder_root"))
-        {
-            parent = state["single_folder_root"].asUUID();
-        }
-        if (!gInventory.getCategory(parent) && gInventory.getItem(parent))
-        {
-            parent = gInventory.getItem(parent)->getParentUUID();
+            response->setResponse(llsd::map("result", "rejected"));
+            return;
         }
         panel->createInventoryPanelFolder(parent, data["name"].asString(),
             [response](LLSD reply)
@@ -635,7 +627,8 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
     }
     LLSD started = panel->invokeInventoryPanelAction(action_id, data);
     response->setResponse(started);
-    if (started["result"].asString() != "completed")
+    const std::string result = started["result"].asString();
+    if (result == "rejected" || result == "stale" || result == "unsupported" || result == "awaiting_input")
     {
         return;
     }
@@ -665,7 +658,8 @@ void LLInventoryListener::continueAction(LLSD const &data)
     }
     LLSD started = panel->continueInventoryPanelAction(data["continuation_id"].asUUID(), data);
     response->setResponse(started);
-    if (started["result"].asString() != "completed")
+    const std::string result = started["result"].asString();
+    if (result == "rejected" || result == "stale" || result == "unsupported" || result == "awaiting_input")
     {
         return;
     }
@@ -715,7 +709,13 @@ void LLInventoryListener::createFolder(LLSD const &data)
         response->setResponse(llsd::map("result", "rejected"));
         return;
     }
-    panel->createInventoryPanelFolder(data["parent_id"].asUUID(), data["name"].asString(),
+    const LLUUID parent = panel->resolveInventoryPanelCreateParent(data["parent_id"].asUUID());
+    if (parent.isNull())
+    {
+        response->setResponse(llsd::map("result", "rejected"));
+        return;
+    }
+    panel->createInventoryPanelFolder(parent, data["name"].asString(),
         [response](LLSD reply)
         {
             response->setResponse(reply);

@@ -170,6 +170,7 @@ public:
     LLSD continueInventoryPanelAction(const LLUUID& continuation_id, const LLSD& args);
     LLSD renameInventoryPanelObject(const LLUUID& object_id, const std::string& name);
     void createInventoryPanelFolder(const LLUUID& parent_id, const std::string& name, std::function<void(LLSD)> done);
+    LLUUID resolveInventoryPanelCreateParent(const LLUUID& requested_parent) const;
     LLSD moveInventoryPanelSelection(const LLUUID& folder_id);
     LLSD deleteInventoryPanelSelection();
     bool isInventoryPanelAvailable() const;

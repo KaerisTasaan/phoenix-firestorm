@@ -4254,7 +4254,12 @@ LLSD LLPanelMainInventory::continueInventoryPanelAction(const LLUUID& continuati
                 }
             }
             LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
-            reply["result"] = gone ? "completed" : "stale";
+            reply["bound_ids"] = LLSD::emptyArray();
+            for (const LLUUID& id : stored.object_ids)
+            {
+                reply["bound_ids"].append(id);
+            }
+            reply["result"] = gone ? "completed" : "pending";
             return reply;
         }
         if (args.has("confirm") && !args["confirm"].asBoolean())
@@ -4268,12 +4273,21 @@ LLSD LLPanelMainInventory::continueInventoryPanelAction(const LLUUID& continuati
         note->respond(response);
         mInventoryPanelContinuations.erase(found);
         LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
-        reply["result"] = "completed";
         reply["bound_ids"] = LLSD::emptyArray();
         for (const LLUUID& id : stored.object_ids)
         {
             reply["bound_ids"].append(id);
         }
+        bool gone = true;
+        for (const LLUUID& id : stored.object_ids)
+        {
+            if (gInventory.getObject(id))
+            {
+                gone = false;
+                break;
+            }
+        }
+        reply["result"] = gone ? "completed" : "pending";
         return reply;
     }
     if (stored.action == "rename")
@@ -4350,20 +4364,43 @@ LLSD LLPanelMainInventory::renameInventoryPanelObject(const LLUUID& object_id, c
     ++mInventoryPanelStateVersion;
     LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
     LLInventoryObject* obj = gInventory.getObject(object_id);
-    reply["result"] = (obj && obj->getName() == name) ? "completed" : "completed";
+    reply["result"] = (obj && obj->getName() == name) ? "completed" : "pending";
     reply["object_id"] = object_id;
     reply["name"] = name;
     return reply;
 }
 
+LLUUID LLPanelMainInventory::resolveInventoryPanelCreateParent(const LLUUID& requested_parent) const
+{
+    LLUUID parent = requested_parent;
+    if (parent.isNull())
+    {
+        uuid_vec_t selected = getInventoryPanelSelectedIds();
+        if (!selected.empty())
+        {
+            parent = selected.front();
+        }
+        else if (mSingleFolderMode)
+        {
+            parent = const_cast<LLPanelMainInventory*>(this)->getCurrentSFVRoot();
+        }
+    }
+    if (!gInventory.getCategory(parent) && gInventory.getItem(parent))
+    {
+        parent = gInventory.getItem(parent)->getParentUUID();
+    }
+    return gInventory.getCategory(parent) ? parent : LLUUID::null;
+}
+
 void LLPanelMainInventory::createInventoryPanelFolder(const LLUUID& parent_id, const std::string& name, std::function<void(LLSD)> done)
 {
-    if (name.empty() || !gInventory.getCategory(parent_id) || !isInventoryPanelAvailable())
+    const LLUUID parent = resolveInventoryPanelCreateParent(parent_id);
+    if (name.empty() || parent.isNull() || !isInventoryPanelAvailable())
     {
         done(panel_result("rejected"));
         return;
     }
-    gInventory.createNewCategory(parent_id, LLFolderType::FT_NONE, name, [this, done](const LLUUID& new_id)
+    gInventory.createNewCategory(parent, LLFolderType::FT_NONE, name, [this, done](const LLUUID& new_id)
     {
         ++mInventoryPanelStateVersion;
         LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);

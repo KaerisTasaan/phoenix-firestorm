@@ -35,7 +35,6 @@
 
 class LLLineEditor;
 class LLUIImage;
-class LLPanelLoginListener;
 class LLSLURL;
 class LLCredential;
 
@@ -94,7 +93,6 @@ public:
     void collapseGridPanel(bool collapse);
 
 private:
-    friend class LLPanelLoginListener;
     void addFavoritesToStartLocation();
     void onSelectServer();
     void onLocationSLURL();
@@ -114,7 +112,6 @@ private:
     bool onUpdateNotification(const LLSD& notify);
 
 private:
-    std::unique_ptr<LLPanelLoginListener> mListener;
     LLTempBoundListener mAlertListener;
 
     void updateLoginButtons();
