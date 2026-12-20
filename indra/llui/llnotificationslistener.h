@@ -53,6 +53,7 @@ private:
     void listChannels(const LLSD& params) const;
     void listChannelNotifications(const LLSD& params) const;
     void respond(const LLSD& params) const;
+    void respondWithReply(const LLSD& params) const;
     void cancel(const LLSD& params) const;
     void ignore(const LLSD& params) const;
     void forward(const LLSD& params);

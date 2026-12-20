@@ -35,6 +35,7 @@
 // external library headers
 // other Linden headers
 #include "llappviewer.h"
+#include "llnotifications.h"
 
 LLAppViewerListener::LLAppViewerListener(const LLAppViewerGetter& getter):
     LLEventAPI("LLAppViewer",
@@ -48,6 +49,10 @@ LLAppViewerListener::LLAppViewerListener(const LLAppViewerGetter& getter):
     add("forceQuit",
         "Quit abruptly",
         &LLAppViewerListener::forceQuit);
+    add("userQuit",
+        "Run the File Quit path",
+        &LLAppViewerListener::userQuit,
+        llsd::map("reply", LLSD()));
 }
 
 void LLAppViewerListener::requestQuit(const LLSD& event)
@@ -60,4 +65,32 @@ void LLAppViewerListener::forceQuit(const LLSD& event)
 {
     LL_INFOS() << "Listener requested force quit" << LL_ENDL;
     mAppViewerGetter()->forceQuit();
+}
+
+void LLAppViewerListener::userQuit(const LLSD& event)
+{
+    Response response(LLSD(), event);
+    LL_INFOS() << "Listener requested user quit" << LL_ENDL;
+    mAppViewerGetter()->userQuit();
+
+    LLNotificationPtr confirm;
+    LLNotificationChannelPtr channel = LLNotifications::instance().getChannel("Visible");
+    if (channel)
+    {
+        channel->forEachNotification([&](LLNotificationPtr note)
+        {
+            if (note && note->getName() == "ConfirmQuit" && note->isActive())
+            {
+                confirm = note;
+            }
+        });
+    }
+    if (confirm)
+    {
+        response["result"] = "awaiting_input";
+        response["continuation_id"] = confirm->id();
+        response["prompt"] = confirm->getMessage();
+        return;
+    }
+    response["result"] = "completed";
 }

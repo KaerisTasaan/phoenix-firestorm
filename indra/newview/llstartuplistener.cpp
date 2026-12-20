@@ -45,6 +45,10 @@ LLStartupListener::LLStartupListener(/* LLStartUp* instance */):
         &LLStartupListener::postStartupState);
     add("getStateTable", "Reply with array of EStartupState string names",
         &LLStartupListener::getStateTable);
+    add("getStartupState",
+        "Reply with the current startup state name",
+        &LLStartupListener::getStartupState,
+        llsd::map("reply", LLSD()));
 }
 
 void LLStartupListener::postStartupState(const LLSD&) const
@@ -72,4 +76,11 @@ void LLStartupListener::getStateTable(const LLSD& event) const
         table.append(LLStartUp::startupStateToString(EStartupState(istate)));
     }
     response["table"] = table;
+}
+
+void LLStartupListener::getStartupState(const LLSD& event) const
+{
+    Response response(LLSD(), event);
+    response["result"] = "completed";
+    response["state"] = LLStartUp::startupStateToString(LLStartUp::getStartupState());
 }

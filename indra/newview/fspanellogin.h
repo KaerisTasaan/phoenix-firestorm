@@ -33,9 +33,12 @@
 #include "llpointer.h"          // LLPointer<>
 #include "llmediactrl.h"    // LLMediaCtrlObserver
 
+#include <memory>
+
 class LLLineEditor;
 class LLSLURL;
 class LLCredential;
+class LLPanelLoginListener;
 
 class FSPanelLogin:
     public LLPanel,
@@ -87,6 +90,8 @@ public:
     static bool getShowFavorites();
 
     static void clearPassword() { sPassword.clear(); }
+
+    LLSD clickConnect();
 
     void gridListChanged(bool success);
 private:
@@ -141,6 +146,7 @@ private:
     static std::string  sPendingNewGridURI;
 
     bool            mInitialized;
+    std::unique_ptr<LLPanelLoginListener> mListener;
 };
 
 #endif //FS_PANELLOGIN_H

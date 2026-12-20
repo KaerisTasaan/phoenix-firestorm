@@ -54,6 +54,10 @@ LLNotificationsListener::LLNotificationsListener(LLNotifications & notifications
         "Respond to notification [\"uuid\"] with data in [\"response\"]",
         &LLNotificationsListener::respond,
         LLSD().with("uuid", LLSD()));
+    add("respondWithReply",
+        "Respond to notification [\"uuid\"] with data in [\"response\"] and send a reply",
+        &LLNotificationsListener::respondWithReply,
+        LLSD().with("uuid", LLSD()).with("reply", LLSD()));
     add("cancel",
         "Cancel notification [\"uuid\"]",
         &LLNotificationsListener::cancel,
@@ -165,6 +169,19 @@ void LLNotificationsListener::respond(const LLSD& params) const
     {
         notification->respond(params["response"]);
     }
+}
+
+void LLNotificationsListener::respondWithReply(const LLSD& params) const
+{
+    Response response(LLSD(), params);
+    LLNotificationPtr notification(mNotifications.find(params["uuid"]));
+    if (!notification)
+    {
+        response["result"] = "rejected";
+        return;
+    }
+    notification->respond(params["response"]);
+    response["result"] = "completed";
 }
 
 void LLNotificationsListener::cancel(const LLSD& params) const

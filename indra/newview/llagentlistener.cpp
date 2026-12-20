@@ -213,6 +213,11 @@ LLAgentListener::LLAgentListener(LLAgent &agent)
         "avatar render position is used as the point",
         &LLAgentListener::getAgentScreenPos,
         llsd::map("reply", LLSD()));
+
+    add("applySessionDefaults",
+        "Set Autorespond and Unavailable on and return both values",
+        &LLAgentListener::applySessionDefaults,
+        llsd::map("reply", LLSD()));
 }
 
 void LLAgentListener::requestTeleport(LLSD const & event_data) const
@@ -872,4 +877,22 @@ void LLAgentListener::getAgentScreenPos(LLSD const& event_data)
     response["onscreen"] = LLViewerCamera::getInstance()->projectPosAgentToScreen(render_pos, screen_pos, false);
     response["x"] = screen_pos.mX;
     response["y"] = screen_pos.mY;
+}
+
+void LLAgentListener::applySessionDefaults(const LLSD& data)
+{
+    Response response(LLSD(), data);
+    const bool autorespond_before = mAgent.getAutorespond();
+    const bool unavailable_before = mAgent.getAFK();
+    if (!autorespond_before)
+    {
+        mAgent.setAutorespond();
+    }
+    if (!unavailable_before)
+    {
+        mAgent.setAFK();
+    }
+    response["autorespond"] = mAgent.getAutorespond();
+    response["unavailable"] = mAgent.getAFK();
+    response["result"] = (mAgent.getAutorespond() && mAgent.getAFK()) ? "completed" : "rejected";
 }
