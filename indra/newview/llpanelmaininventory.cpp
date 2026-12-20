@@ -3617,7 +3617,10 @@ LLSD LLPanelMainInventory::getInventoryMCPState(unsigned max_rows) const
 
     max_rows = std::min(max_rows, LLInventoryMCP::MAX_PAGE_SIZE);
     LLSD rows = LLSD::emptyArray();
-    LLFolderViewItem* item = mActivePanel->getRootFolder()->getNextOpenNode(true);
+    // The root folder has no parent, so getNextOpenNode() on it returns null.
+    // Start at the first visible child, then walk open nodes.
+    LLFolderView* root = mActivePanel->getRootFolder();
+    LLFolderViewItem* item = root ? root->getNextFromChild(NULL, true) : NULL;
     while (item && rows.size() < max_rows)
     {
         if (item->isPotentiallyVisible())
