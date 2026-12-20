@@ -51,6 +51,10 @@ private:
     void setViewMode(LLSD const &data);
     void getContextActions(LLSD const &data);
     void resolveLink(LLSD const &data);
+    void renameObject(LLSD const &data);
+    void createFolder(LLSD const &data);
+    void moveObject(LLSD const &data);
+    void deleteObject(LLSD const &data);
 };
 
 #endif // LL_LLINVENTORYLISTENER_H

@@ -160,6 +160,11 @@ public:
     void setInventoryMCPFilter(const std::string& filter);
     void setInventoryMCPSort(U32 sort_order);
     bool setInventoryMCPViewMode(const std::string& view_mode);
+    bool ensureInventoryMCPObject(const LLUUID& object_id);
+    bool renameInventoryMCPObject(const LLUUID& object_id, const std::string& name);
+    bool createInventoryMCPFolder(const LLUUID& parent_id, const std::string& name);
+    bool moveInventoryMCPObject(const LLUUID& object_id, const LLUUID& folder_id);
+    bool deleteInventoryMCPObject(const LLUUID& object_id);
 
     void setParentSidepanel(LLSidepanelInventory* parent_sidepanel) { mParentSidepanel = parent_sidepanel; }
     void setInboxPanel(LLPanelMarketplaceInbox* inbox_panel) { mInboxPanel = inbox_panel; }

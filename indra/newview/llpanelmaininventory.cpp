@@ -40,6 +40,7 @@
 #include "llinventoryfunctions.h"
 #include "llinventorygallery.h"
 #include "llinventorymodelbackgroundfetch.h"
+#include "llviewerfoldertype.h"
 #include "llfiltereditor.h"
 #include "llfloatersidepanelcontainer.h"
 #include "llfloaterreg.h"
@@ -3705,6 +3706,161 @@ void LLPanelMainInventory::setInventoryMCPSort(U32 sort_order)
         mActivePanel->setSortOrder(sort_order);
         ++mInventoryMCPStateVersion;
     }
+}
+
+bool LLPanelMainInventory::ensureInventoryMCPObject(const LLUUID& object_id)
+{
+    if (!mActivePanel || object_id.isNull())
+    {
+        return false;
+    }
+
+    std::vector<LLUUID> folders;
+    LLUUID walk = object_id;
+    if (LLViewerInventoryItem* item = gInventory.getItem(object_id))
+    {
+        walk = item->getParentUUID();
+    }
+    else if (!gInventory.getCategory(object_id))
+    {
+        return false;
+    }
+
+    while (walk.notNull())
+    {
+        LLViewerInventoryCategory* cat = gInventory.getCategory(walk);
+        if (!cat)
+        {
+            break;
+        }
+        folders.push_back(walk);
+        walk = cat->getParentUUID();
+    }
+
+    for (auto it = folders.rbegin(); it != folders.rend(); ++it)
+    {
+        LLInventoryModelBackgroundFetch::instance().start(*it);
+        setInventoryMCPExpansion(*it, true);
+    }
+
+    if (!mActivePanel->getItemByID(object_id))
+    {
+        mActivePanel->setSelectionByID(object_id, true);
+    }
+    return mActivePanel->getItemByID(object_id) != nullptr ||
+           gInventory.getObject(object_id) != nullptr;
+}
+
+bool LLPanelMainInventory::renameInventoryMCPObject(const LLUUID& object_id, const std::string& name)
+{
+    if (name.empty() || !ensureInventoryMCPObject(object_id))
+    {
+        return false;
+    }
+    setInventoryMCPSelection(object_id);
+
+    LLFolderViewItem* item = mActivePanel ? mActivePanel->getItemByID(object_id) : nullptr;
+    auto* bridge = item ? dynamic_cast<LLInvFVBridge*>(item->getViewModelItem()) : nullptr;
+    if (bridge)
+    {
+        if (!bridge->isItemRenameable())
+        {
+            return false;
+        }
+        bridge->renameItem(name);
+        ++mInventoryMCPStateVersion;
+        return true;
+    }
+
+    if (gInventory.getCategory(object_id))
+    {
+        rename_category(&gInventory, object_id, name);
+        ++mInventoryMCPStateVersion;
+        return true;
+    }
+    return false;
+}
+
+bool LLPanelMainInventory::createInventoryMCPFolder(const LLUUID& parent_id, const std::string& name)
+{
+    if (name.empty() || !gInventory.getCategory(parent_id) || !ensureInventoryMCPObject(parent_id))
+    {
+        return false;
+    }
+    setInventoryMCPSelection(parent_id);
+    setInventoryMCPExpansion(parent_id, true);
+    gInventory.createNewCategory(parent_id, LLFolderType::FT_NONE, name, nullptr);
+    ++mInventoryMCPStateVersion;
+    return true;
+}
+
+bool LLPanelMainInventory::moveInventoryMCPObject(const LLUUID& object_id, const LLUUID& folder_id)
+{
+    if (object_id == folder_id || !gInventory.getCategory(folder_id) ||
+        !ensureInventoryMCPObject(object_id) || !ensureInventoryMCPObject(folder_id))
+    {
+        return false;
+    }
+    setInventoryMCPSelection(object_id);
+
+    LLFolderViewItem* item = mActivePanel ? mActivePanel->getItemByID(object_id) : nullptr;
+    auto* bridge = item ? dynamic_cast<LLInvFVBridge*>(item->getViewModelItem()) : nullptr;
+    if (bridge && !bridge->isItemMovable())
+    {
+        return false;
+    }
+    if (gInventory.isObjectDescendentOf(folder_id, object_id))
+    {
+        return false;
+    }
+
+    if (LLViewerInventoryCategory* cat = gInventory.getCategory(object_id))
+    {
+        if (LLFolderType::lookupIsProtectedType(cat->getPreferredType()))
+        {
+            return false;
+        }
+        gInventory.changeCategoryParent(cat, folder_id, false);
+        ++mInventoryMCPStateVersion;
+        return true;
+    }
+    if (LLViewerInventoryItem* inv_item = gInventory.getItem(object_id))
+    {
+        gInventory.changeItemParent(inv_item, folder_id, false);
+        ++mInventoryMCPStateVersion;
+        return true;
+    }
+    return false;
+}
+
+bool LLPanelMainInventory::deleteInventoryMCPObject(const LLUUID& object_id)
+{
+    LLViewerInventoryCategory* cat = gInventory.getCategory(object_id);
+    if (!cat || LLFolderType::lookupIsProtectedType(cat->getPreferredType()) ||
+        !ensureInventoryMCPObject(object_id))
+    {
+        return false;
+    }
+
+    LLInventoryModel::cat_array_t* cats = nullptr;
+    LLInventoryModel::item_array_t* items = nullptr;
+    gInventory.getDirectDescendentsOf(object_id, cats, items);
+    if ((cats && !cats->empty()) || (items && !items->empty()))
+    {
+        return false;
+    }
+
+    setInventoryMCPSelection(object_id);
+    LLFolderViewItem* item = mActivePanel ? mActivePanel->getItemByID(object_id) : nullptr;
+    auto* bridge = item ? dynamic_cast<LLInvFVBridge*>(item->getViewModelItem()) : nullptr;
+    if (bridge && !bridge->isItemRemovable())
+    {
+        return false;
+    }
+
+    gInventory.removeCategory(object_id);
+    ++mInventoryMCPStateVersion;
+    return true;
 }
 
 bool LLPanelMainInventory::setInventoryMCPViewMode(const std::string& view_mode)

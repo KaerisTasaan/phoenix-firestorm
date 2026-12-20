@@ -1,7 +1,7 @@
 /**
  * @file llinventorymcpcontract.h
  *
- * Shared names and bounds for the read-only inventory MCP surface.
+ * Shared names and bounds for the inventory MCP surface.
  */
 
 #ifndef LL_LLINVENTORYMCPCONTRACT_H

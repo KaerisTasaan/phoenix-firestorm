@@ -118,6 +118,22 @@ LLInventoryListener::LLInventoryListener()
         "Resolve an inventory link without changing viewer state.",
         &LLInventoryListener::resolveLink,
         llsd::map("object_id", LLSD(), "reply", LLSD()));
+    add("renameObject",
+        "Rename an inventory object through the active inventory panel.",
+        &LLInventoryListener::renameObject,
+        llsd::map("object_id", LLSD(), "name", LLSD(), "reply", LLSD()));
+    add("createFolder",
+        "Create a child folder through the active inventory panel.",
+        &LLInventoryListener::createFolder,
+        llsd::map("parent_id", LLSD(), "name", LLSD(), "reply", LLSD()));
+    add("moveObject",
+        "Move an inventory object into a folder through the active inventory panel.",
+        &LLInventoryListener::moveObject,
+        llsd::map("object_id", LLSD(), "folder_id", LLSD(), "reply", LLSD()));
+    add("deleteObject",
+        "Move an empty inventory folder to Trash through the active inventory panel.",
+        &LLInventoryListener::deleteObject,
+        llsd::map("object_id", LLSD(), "reply", LLSD()));
 }
 
 LLPanelMainInventory* active_inventory_main_panel()
@@ -392,6 +408,53 @@ void LLInventoryListener::getContextActions(LLSD const &data)
 
     response["actions"] = actions;
     response["object_id"] = bridge->getUUID();
+}
+
+void LLInventoryListener::renameObject(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    LLPanelMainInventory* panel = active_inventory_main_panel();
+    if (!panel || !data["name"].isString() ||
+        !panel->renameInventoryMCPObject(data["object_id"].asUUID(), data["name"].asString()))
+    {
+        return response.error("The object cannot be renamed in the active inventory panel");
+    }
+    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
+}
+
+void LLInventoryListener::createFolder(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    LLPanelMainInventory* panel = active_inventory_main_panel();
+    if (!panel || !data["name"].isString() ||
+        !panel->createInventoryMCPFolder(data["parent_id"].asUUID(), data["name"].asString()))
+    {
+        return response.error("The folder cannot be created in the active inventory panel");
+    }
+    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
+}
+
+void LLInventoryListener::moveObject(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    LLPanelMainInventory* panel = active_inventory_main_panel();
+    if (!panel ||
+        !panel->moveInventoryMCPObject(data["object_id"].asUUID(), data["folder_id"].asUUID()))
+    {
+        return response.error("The object cannot be moved in the active inventory panel");
+    }
+    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
+}
+
+void LLInventoryListener::deleteObject(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    LLPanelMainInventory* panel = active_inventory_main_panel();
+    if (!panel || !panel->deleteInventoryMCPObject(data["object_id"].asUUID()))
+    {
+        return response.error("The object cannot be deleted in the active inventory panel");
+    }
+    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
 }
 
 void LLInventoryListener::resolveLink(LLSD const &data)
