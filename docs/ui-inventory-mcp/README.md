@@ -34,6 +34,10 @@ LEAP gives a local process structured panel state. A caller can read one page of
 - `resolveLink`
 
 `getUIState` returns a bounded visible-row page. A caller can read one page of the active panel.
+The row walk starts at the first visible child of the inventory root.
+
+The default `LeapCommand` starts `'/usr/local/bin/outleap-agent'`.
+The default `FSAutorespondMode` is on.
 
 See [stage-1-readonly-contract.md](stage-1-readonly-contract.md) for the operation list that matches the viewer code.
 
