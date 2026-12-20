@@ -6791,7 +6791,9 @@
       <key>Type</key>
       <string>LLSD</string>
       <key>Value</key>
-      <array />
+      <array>
+        <string>'/usr/local/bin/outleap-agent'</string>
+      </array>
     </map>
     <key>LeapPlaybackEventsCommand</key>
     <map>
