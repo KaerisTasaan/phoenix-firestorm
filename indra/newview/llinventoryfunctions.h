@@ -677,7 +677,7 @@ struct LLInventoryAction
     static void doToSelected(LLInventoryModel* model, LLFolderView* root, const std::string& action, bool user_confirm = true);
     static void callback_doToSelected(const LLSD& notification, const LLSD& response, class LLInventoryModel* model, class LLFolderView* root, const std::string& action);
     static void callback_copySelected(const LLSD& notification, const LLSD& response, class LLInventoryModel* model, class LLFolderView* root, const std::string& action);
-    static void onItemsRemovalConfirmation(const LLSD& notification, const LLSD& response, LLHandle<LLFolderView> root);
+    static void onItemsRemovalConfirmation(const LLSD& notification, const LLSD& response, LLHandle<LLFolderView> root, uuid_vec_t captured_ids);
     static void removeItemFromDND(LLFolderView* root);
     static void fileUploadLocation(const LLUUID& dest_id, const std::string& action);
     static bool isFileUploadLocation(const LLUUID& dest_id, const std::string& action);

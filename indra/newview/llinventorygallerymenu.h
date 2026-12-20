@@ -36,6 +36,7 @@ public:
     mGallery(gallery),
     mRootFolder(false){}
     /*virtual*/ LLContextMenu* createMenu();
+    void setSelectedUUIDs(const uuid_vec_t& uuids);
 
     bool isRootFolder() { return mRootFolder; }
     void setRootFolder(bool is_root) { mRootFolder = is_root; }

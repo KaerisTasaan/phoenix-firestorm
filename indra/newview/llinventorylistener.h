@@ -45,11 +45,20 @@ private:
     void getUIState(LLSD const &data);
     void expandFolder(LLSD const &data);
     void collapseFolder(LLSD const &data);
-    void selectObject(LLSD const &data);
     void setFilter(LLSD const &data);
     void setSort(LLSD const &data);
     void setViewMode(LLSD const &data);
+    void selectObjects(LLSD const &data);
+    void addToSelection(LLSD const &data);
+    void removeFromSelection(LLSD const &data);
     void getContextActions(LLSD const &data);
+    void invokeContextAction(LLSD const &data);
+    void continueAction(LLSD const &data);
+    void renameObject(LLSD const &data);
+    void createFolder(LLSD const &data);
+    void moveObjects(LLSD const &data);
+    void deleteSelection(LLSD const &data);
+    void openPanel(LLSD const &data);
     void resolveLink(LLSD const &data);
 };
 

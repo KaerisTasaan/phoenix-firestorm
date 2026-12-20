@@ -85,6 +85,11 @@ void modify_outfit(bool append, const LLUUID& cat_id, LLInventoryModel* model)
     }
 }
 
+void LLInventoryGalleryContextMenu::setSelectedUUIDs(const uuid_vec_t& uuids)
+{
+    mUUIDs = uuids;
+}
+
 LLContextMenu* LLInventoryGalleryContextMenu::createMenu()
 {
     LLUICtrl::CommitCallbackRegistry::ScopedRegistrar registrar;

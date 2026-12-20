@@ -1552,15 +1552,8 @@ bool LLFolderView::handleDoubleClick( S32 x, S32 y, MASK mask )
     return LLView::handleDoubleClick( x, y, mask );
 }
 
-bool LLFolderView::handleRightMouseDown( S32 x, S32 y, MASK mask )
+LLMenuGL* LLFolderView::preparePopupMenu()
 {
-    // all user operations move keyboard focus to inventory
-    // this way, we know when to stop auto-updating a search
-    mParentPanel.get()->setFocus(true);
-
-    bool handled = childrenHandleRightMouseDown(x, y, mask) != NULL;
-    auto count = mSelectedItems.size();
-
     LLMenuGL* menu = static_cast<LLMenuGL*>(mPopupMenuHandle.get());
     if (!menu)
     {
@@ -1589,6 +1582,23 @@ bool LLFolderView::handleRightMouseDown( S32 x, S32 y, MASK mask )
             mCallbackRegistrar->popScope();
         }
     }
+    if (menu)
+    {
+        updateMenuOptions(menu);
+    }
+    return menu;
+}
+
+bool LLFolderView::handleRightMouseDown( S32 x, S32 y, MASK mask )
+{
+    // all user operations move keyboard focus to inventory
+    // this way, we know when to stop auto-updating a search
+    mParentPanel.get()->setFocus(true);
+
+    bool handled = childrenHandleRightMouseDown(x, y, mask) != NULL;
+    auto count = mSelectedItems.size();
+
+    LLMenuGL* menu = preparePopupMenu();
 
     bool item_clicked{ false };
     for (const auto item : mSelectedItems)

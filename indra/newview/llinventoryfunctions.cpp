@@ -3615,6 +3615,15 @@ void LLInventoryAction::doToSelected(LLInventoryModel* model, LLFolderView* root
 
     if ("delete" == action)
     {
+        uuid_vec_t captured_ids;
+        for (const auto item : selected_items)
+        {
+            LLFolderViewModelItemInventory* view_model = dynamic_cast<LLFolderViewModelItemInventory*>(item->getViewModelItem());
+            if (view_model)
+            {
+                captured_ids.push_back(view_model->getUUID());
+            }
+        }
         const LLUUID &marketplacelistings_id = gInventory.getMarketplaceListingsUUID();
         bool marketplacelistings_item = false;
         bool has_worn = false;
@@ -3687,11 +3696,11 @@ void LLInventoryAction::doToSelected(LLInventoryModel* model, LLFolderView* root
         {
             LLSD payload;
             payload["has_worn"] = true;
-            LLNotificationsUtil::add("DeleteWornItems", LLSD(), payload, boost::bind(&LLInventoryAction::onItemsRemovalConfirmation, _1, _2, root->getHandle()));
+            LLNotificationsUtil::add("DeleteWornItems", LLSD(), payload, boost::bind(&LLInventoryAction::onItemsRemovalConfirmation, _1, _2, root->getHandle(), captured_ids));
         }
         else if ( (!f.allDescendentsPassedFilter()) && !marketplacelistings_item && (!LLNotifications::instance().getIgnored("DeleteFilteredItems")) )
         {
-            LLNotificationsUtil::add("DeleteFilteredItems", LLSD(), LLSD(), boost::bind(&LLInventoryAction::onItemsRemovalConfirmation, _1, _2, root->getHandle()));
+            LLNotificationsUtil::add("DeleteFilteredItems", LLSD(), LLSD(), boost::bind(&LLInventoryAction::onItemsRemovalConfirmation, _1, _2, root->getHandle(), captured_ids));
         }
         else
         {
@@ -3735,7 +3744,7 @@ void LLInventoryAction::doToSelected(LLInventoryModel* model, LLFolderView* root
             args["COUNT_TOTAL"] = count_str;
             args["QUESTION"] = LLTrans::getString(selection_count > 1 ? "DeleteItems" : "DeleteItem", args);
             // </FS:Ansariel>
-            LLNotificationsUtil::add("DeleteItems", args, LLSD(), boost::bind(&LLInventoryAction::onItemsRemovalConfirmation, _1, _2, root->getHandle()));
+            LLNotificationsUtil::add("DeleteItems", args, LLSD(), boost::bind(&LLInventoryAction::onItemsRemovalConfirmation, _1, _2, root->getHandle(), captured_ids));
         }
         // Note: marketplace listings will be updated in the callback if delete confirmed
         return;
@@ -4255,7 +4264,7 @@ bool LLInventoryAction::isFileUploadLocation(const LLUUID& dest_id, const std::s
     return false;
 }
 
-void LLInventoryAction::onItemsRemovalConfirmation(const LLSD& notification, const LLSD& response, LLHandle<LLFolderView> root)
+void LLInventoryAction::onItemsRemovalConfirmation(const LLSD& notification, const LLSD& response, LLHandle<LLFolderView> root, uuid_vec_t captured_ids)
 {
     S32 option = LLNotificationsUtil::getSelectedOption(notification, response);
     if (option == 0 && !root.isDead() && !root.get()->isDead())
@@ -4266,25 +4275,16 @@ void LLInventoryAction::onItemsRemovalConfirmation(const LLSD& notification, con
         //because once removed from root folder view the item is no longer a selected item
         removeItemFromDND(folder_root);
 
-        // removeSelectedItems will change selection, collect worn items beforehand
         uuid_vec_t worn;
         uuid_vec_t item_deletion_list;
         uuid_vec_t cat_deletion_list;
-        if (has_worn)
+        for (const LLUUID& obj_id : captured_ids)
         {
-            //Get selected items
-            LLFolderView::selected_items_t selectedItems = folder_root->getSelectedItems();
-
-            //If user is in DND and deletes item, make sure the notification is not displayed by removing the notification
-            //from DND history and .xml file. Once this is done, upon exit of DND mode the item deleted will not show a notification.
-            for (LLFolderView::selected_items_t::iterator it = selectedItems.begin(); it != selectedItems.end(); ++it)
+            LLViewerInventoryCategory* cat = gInventory.getCategory(obj_id);
+            bool cat_has_worn = false;
+            if (cat)
             {
-                LLFolderViewModelItemInventory* viewModel = dynamic_cast<LLFolderViewModelItemInventory*>((*it)->getViewModelItem());
-
-                LLUUID obj_id = viewModel->getUUID();
-                LLViewerInventoryCategory* cat = gInventory.getCategory(obj_id);
-                bool cat_has_worn = false;
-                if (cat)
+                if (has_worn)
                 {
                     LLInventoryModel::cat_array_t categories;
                     LLInventoryModel::item_array_t items;
@@ -4299,26 +4299,31 @@ void LLInventoryAction::onItemsRemovalConfirmation(const LLSD& notification, con
                             cat_has_worn = true;
                         }
                     }
-                    if (cat_has_worn)
-                    {
-                        cat_deletion_list.push_back(obj_id);
-                    }
                 }
-                LLViewerInventoryItem* item = gInventory.getItem(obj_id);
-                if (item && get_is_item_worn(item))
+                if (cat_has_worn)
+                {
+                    cat_deletion_list.push_back(obj_id);
+                }
+                else
+                {
+                    gInventory.removeCategory(obj_id);
+                }
+            }
+            LLViewerInventoryItem* item = gInventory.getItem(obj_id);
+            if (item)
+            {
+                if (has_worn && get_is_item_worn(item))
                 {
                     worn.push_back(obj_id);
                     item_deletion_list.push_back(obj_id);
                 }
+                else
+                {
+                    gInventory.removeItem(obj_id);
+                }
             }
         }
 
-        // removeSelectedItems will check if items are worn before deletion,
-        // don't 'unwear' yet to prevent race conditions from unwearing
-        // and removing simultaneously
-        folder_root->removeSelectedItems();
-
-        // unwear then delete the rest
         if (!worn.empty())
         {
             // should fire once after every item gets detached
@@ -4338,6 +4343,7 @@ void LLInventoryAction::onItemsRemovalConfirmation(const LLSD& notification, con
 
         // Update the marketplace listings that have been affected by the operation
         updateMarketplaceFolders();
+        (void)folder_root;
     }
 }
 

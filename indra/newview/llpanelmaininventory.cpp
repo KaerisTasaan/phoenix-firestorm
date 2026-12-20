@@ -26,7 +26,8 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llpanelmaininventory.h"
-#include "llinventorymcpcontract.h"
+
+#include <algorithm>
 
 #include "llagent.h"
 #include "llagentbenefits.h"
@@ -39,6 +40,12 @@
 #include "llinventorybridge.h"
 #include "llinventoryfunctions.h"
 #include "llinventorygallery.h"
+#include "llinventorygallerymenu.h"
+#include "llmenugl.h"
+#include "llnotificationsutil.h"
+#include "llnotifications.h"
+#include "llviewerinventory.h"
+#include "llfoldertype.h"
 #include "llinventorymodelbackgroundfetch.h"
 #include "llfiltereditor.h"
 #include "llfloatersidepanelcontainer.h"
@@ -1387,7 +1394,7 @@ bool LLPanelMainInventory::handleDragAndDrop(S32 x, S32 y, MASK mask, bool drop,
 void LLPanelMainInventory::changed(U32)
 {
     updateItemcountText();
-    ++mInventoryMCPStateVersion;
+    ++mInventoryPanelStateVersion;
 }
 
 void LLPanelMainInventory::setFocusOnFilterEditor()
@@ -1613,7 +1620,7 @@ void LLPanelMainInventory::onSelectionChange(LLInventoryPanel *panel, const std:
 {
     updateListCommands();
     panel->onSelectionChange(items, user_action);
-    ++mInventoryMCPStateVersion;
+    ++mInventoryPanelStateVersion;
 }
 
 ///----------------------------------------------------------------------------
@@ -2219,7 +2226,7 @@ void LLPanelMainInventory::setActivePanel()
     {
         mActivePanel = (LLInventoryPanel*)mFilterTabs->getCurrentPanel();
     }
-    ++mInventoryMCPStateVersion;
+    ++mInventoryPanelStateVersion;
     mViewModeBtn->setEnabled(mSingleFolderMode || (getAllItemsPanel() == getActivePanel()));
 }
 
@@ -3304,10 +3311,18 @@ void LLPanelMainInventory::onCombinationRootChanged(bool gallery_clicked)
 
 void LLPanelMainInventory::onCombinationGallerySelectionChanged(const LLUUID& category_id)
 {
+    if (category_id.notNull())
+    {
+        mCombinationSelectionHalf = "gallery";
+    }
 }
 
 void LLPanelMainInventory::onCombinationInventorySelectionChanged(const std::deque<LLFolderViewItem*>& items, bool user_action)
 {
+    if (!items.empty())
+    {
+        mCombinationSelectionHalf = "list";
+    }
     onSelectionChange(mCombinationInventoryPanel, items, user_action);
 }
 
@@ -3587,16 +3602,227 @@ LLInventoryFilter& LLPanelMainInventory::getCurrentFilter()
     }
 }
 
-LLSD LLPanelMainInventory::getInventoryMCPState(unsigned max_rows) const
+namespace
+{
+const unsigned INVENTORY_PANEL_MAX_PAGE_SIZE = 100;
+
+LLSD panel_result(const char* result)
+{
+    LLSD reply;
+    reply["result"] = result;
+    return reply;
+}
+
+LLNotificationPtr find_visible_notification(const std::string& name)
+{
+    LLNotificationPtr found;
+    LLNotificationChannelPtr channel = LLNotifications::instance().getChannel("Visible");
+    if (!channel)
+    {
+        return found;
+    }
+    channel->forEachNotification([&](LLNotificationPtr note)
+    {
+        if (note && note->getName() == name && note->isActive())
+        {
+            found = note;
+        }
+    });
+    return found;
+}
+
+void collect_menu_actions(LLMenuGL* menu, const std::string& surface, const std::string& path, LLSD& actions)
+{
+    if (!menu)
+    {
+        return;
+    }
+    const LLView::child_list_t* children = menu->getChildList();
+    for (LLView::child_list_t::const_reverse_iterator it = children->rbegin(); it != children->rend(); ++it)
+    {
+        LLMenuItemGL* item = dynamic_cast<LLMenuItemGL*>(*it);
+        if (!item || dynamic_cast<LLMenuItemSeparatorGL*>(item))
+        {
+            continue;
+        }
+        const std::string item_path = path.empty() ? item->getName() : path + "/" + item->getName();
+        if (LLMenuItemBranchGL* branch = dynamic_cast<LLMenuItemBranchGL*>(item))
+        {
+            collect_menu_actions(branch->getBranch(), surface, item_path, actions);
+            continue;
+        }
+        LLSD action;
+        action["id"] = surface + "/" + item_path;
+        action["label"] = item->getLabel();
+        action["enabled"] = item->getEnabled();
+        action["visible"] = item->getVisible();
+        LLSD required = LLSD::emptyArray();
+        const std::string name = item->getName();
+        if (name == "Rename" || name.find("Rename") != std::string::npos)
+        {
+            required.append("name");
+        }
+        if (name == "New Folder")
+        {
+            required.append("name");
+        }
+        action["required_args"] = required;
+        actions.append(action);
+    }
+}
+
+LLMenuItemGL* find_menu_item(LLMenuGL* menu, const std::string& path)
+{
+    if (!menu || path.empty())
+    {
+        return nullptr;
+    }
+    const std::string::size_type slash = path.find('/');
+    const std::string head = slash == std::string::npos ? path : path.substr(0, slash);
+    const std::string tail = slash == std::string::npos ? std::string() : path.substr(slash + 1);
+    const LLView::child_list_t* children = menu->getChildList();
+    for (LLView* child : *children)
+    {
+        LLMenuItemGL* item = dynamic_cast<LLMenuItemGL*>(child);
+        if (!item || item->getName() != head)
+        {
+            continue;
+        }
+        if (tail.empty())
+        {
+            return item;
+        }
+        if (LLMenuItemBranchGL* branch = dynamic_cast<LLMenuItemBranchGL*>(item))
+        {
+            return find_menu_item(branch->getBranch(), tail);
+        }
+        return nullptr;
+    }
+    return nullptr;
+}
+
+bool can_move_object_to_folder(const LLUUID& object_id, const LLUUID& folder_id)
+{
+    if (object_id == folder_id || !gInventory.getCategory(folder_id))
+    {
+        return false;
+    }
+    if (gInventory.isObjectDescendentOf(folder_id, object_id))
+    {
+        return false;
+    }
+    LLViewerInventoryCategory* dest = gInventory.getCategory(folder_id);
+    if (LLViewerInventoryCategory* cat = gInventory.getCategory(object_id))
+    {
+        if (LLFolderType::lookupIsProtectedType(cat->getPreferredType()))
+        {
+            return false;
+        }
+        return true;
+    }
+    LLViewerInventoryItem* item = gInventory.getItem(object_id);
+    if (!item)
+    {
+        return false;
+    }
+    const LLUUID cof = gInventory.findCategoryUUIDForType(LLFolderType::FT_CURRENT_OUTFIT);
+    const LLUUID my_outfits = gInventory.findCategoryUUIDForType(LLFolderType::FT_MY_OUTFITS);
+    const LLUUID landmarks = gInventory.findCategoryUUIDForType(LLFolderType::FT_LANDMARK);
+    const LLUUID favorites = gInventory.findCategoryUUIDForType(LLFolderType::FT_FAVORITE);
+    const LLUUID marketplace = gInventory.getMarketplaceListingsUUID();
+    if (folder_id == cof || gInventory.isObjectDescendentOf(folder_id, my_outfits))
+    {
+        if (!can_move_to_outfit(item, folder_id == cof))
+        {
+            return false;
+        }
+    }
+    if (folder_id == landmarks || folder_id == favorites)
+    {
+        if (!can_move_to_landmarks(item))
+        {
+            return false;
+        }
+    }
+    if (marketplace.notNull() && (folder_id == marketplace || gInventory.isObjectDescendentOf(folder_id, marketplace)))
+    {
+        return false;
+    }
+    return dest->acceptItem(item);
+}
+}
+
+bool LLPanelMainInventory::isInventoryPanelAvailable() const
+{
+    if (!getVisible() || !mActivePanel)
+    {
+        return false;
+    }
+    if (mSingleFolderMode && isGalleryViewMode())
+    {
+        return mCombinationGalleryPanel && mCombinationGalleryPanel->getVisible();
+    }
+    return mActivePanel->getVisible() && mActivePanel->getRootFolder();
+}
+
+std::string LLPanelMainInventory::getInventoryPanelOwningSurface() const
+{
+    if (isGalleryViewMode())
+    {
+        return "gallery";
+    }
+    if (isCombinationViewMode())
+    {
+        return mCombinationSelectionHalf == "gallery" ? "gallery" : "list";
+    }
+    return "list";
+}
+
+uuid_vec_t LLPanelMainInventory::getInventoryPanelSelectedIds() const
+{
+    uuid_vec_t ids;
+    if (getInventoryPanelOwningSurface() == "gallery" && mCombinationGalleryPanel)
+    {
+        const auto& selected = mCombinationGalleryPanel->getSelectedItemIDs();
+        ids.assign(selected.begin(), selected.end());
+        return ids;
+    }
+    const LLInventoryPanel* list = getActivePanel();
+    if (!list)
+    {
+        return ids;
+    }
+    for (const LLFolderViewItem* item : list->getSelectedItems())
+    {
+        if (const auto* model = dynamic_cast<const LLFolderViewModelItemInventory*>(item->getViewModelItem()))
+        {
+            ids.push_back(model->getUUID());
+        }
+    }
+    return ids;
+}
+
+LLSD LLPanelMainInventory::getInventoryPanelState(unsigned max_rows) const
 {
     LLSD state;
-    state["panel_token"] = mInventoryMCPPanelToken;
-    state["session_id"] = mInventoryMCPSessionID;
-    state["ui_state_version"] = LLSD::Integer(mInventoryMCPStateVersion);
+    state["result"] = isInventoryPanelAvailable() ? "completed" : "rejected";
+    state["panel_state_version"] = LLSD::Integer(mInventoryPanelStateVersion);
     state["view_mode"] = isListViewMode() ? "list" : (isGalleryViewMode() ? "gallery" : "combination");
     state["filter"] = mFilterText;
+    if (mFilterTabs && mFilterTabs->getCurrentPanel())
+    {
+        state["active_tab"] = mFilterTabs->getCurrentPanel()->getName();
+    }
+    if (mSingleFolderMode)
+    {
+        state["single_folder_root"] = const_cast<LLPanelMainInventory*>(this)->getCurrentSFVRoot();
+    }
+    if (isCombinationViewMode())
+    {
+        state["combination_half"] = mCombinationSelectionHalf;
+    }
 
-    if (!mActivePanel)
+    if (!isInventoryPanelAvailable())
     {
         state["available"] = false;
         state["rows"] = LLSD::emptyArray();
@@ -3604,19 +3830,69 @@ LLSD LLPanelMainInventory::getInventoryMCPState(unsigned max_rows) const
     }
 
     state["available"] = true;
-    state["sort_order"] = LLSD::Integer(mActivePanel->getSortOrder());
+    LLInventoryPanel* sort_panel = mActivePanel;
+    state["sort_order"] = LLSD::Integer(sort_panel->getSortOrder());
+    state["sort_by"] = (sort_panel->getSortOrder() & LLInventoryFilter::SO_DATE) ? "most_recent" : "name";
+    state["folders_always_by_name"] = bool(sort_panel->getSortOrder() & LLInventoryFilter::SO_FOLDERS_BY_NAME);
+    state["system_folders_to_top"] = bool(sort_panel->getSortOrder() & LLInventoryFilter::SO_SYSTEM_FOLDERS_TO_TOP);
+
     LLSD selected = LLSD::emptyArray();
-    for (const LLFolderViewItem* item : mActivePanel->getSelectedItems())
+    uuid_vec_t selected_ids = getInventoryPanelSelectedIds();
+    for (const LLUUID& id : selected_ids)
     {
-        if (const auto* model = dynamic_cast<const LLFolderViewModelItemInventory*>(item->getViewModelItem()))
-        {
-            selected.append(model->getUUID());
-        }
+        selected.append(id);
     }
     state["selected"] = selected;
 
-    max_rows = std::min(max_rows, LLInventoryMCP::MAX_PAGE_SIZE);
+    max_rows = std::min(max_rows, INVENTORY_PANEL_MAX_PAGE_SIZE);
     LLSD rows = LLSD::emptyArray();
+    if (getInventoryPanelOwningSurface() == "gallery" && mCombinationGalleryPanel)
+    {
+        LLInventoryModel::cat_array_t* cats = nullptr;
+        LLInventoryModel::item_array_t* items = nullptr;
+        gInventory.getDirectDescendentsOf(mCombinationGalleryPanel->getRootFolder(), cats, items);
+        if (cats)
+        {
+            for (auto& cat : *cats)
+            {
+                if (rows.size() >= max_rows)
+                {
+                    break;
+                }
+                LLSD row;
+                row["id"] = cat->getUUID();
+                row["parent_id"] = cat->getParentUUID();
+                row["name"] = cat->getName();
+                row["kind"] = "folder";
+                row["visible"] = true;
+                row["expanded"] = false;
+                rows.append(row);
+            }
+        }
+        if (items)
+        {
+            for (auto& inv_item : *items)
+            {
+                if (rows.size() >= max_rows)
+                {
+                    break;
+                }
+                LLSD row;
+                row["id"] = inv_item->getUUID();
+                row["parent_id"] = inv_item->getParentUUID();
+                row["name"] = inv_item->getName();
+                row["kind"] = "item";
+                row["visible"] = true;
+                row["expanded"] = false;
+                rows.append(row);
+            }
+        }
+        state["rows"] = rows;
+        state["returned_count"] = LLSD::Integer(static_cast<S32>(rows.size()));
+        state["complete"] = rows.size() < max_rows;
+        return state;
+    }
+
     // The root folder has no parent, so getNextOpenNode() on it returns null.
     // Start at the first visible child, then walk open nodes.
     LLFolderView* root = mActivePanel->getRootFolder();
@@ -3655,60 +3931,185 @@ LLSD LLPanelMainInventory::getInventoryMCPState(unsigned max_rows) const
     state["returned_count"] = LLSD::Integer(static_cast<S32>(rows.size()));
     state["complete"] = item == nullptr;
     state["truncated"] = item != nullptr;
-    state["limited"] = item != nullptr;
-    state["next_cursor"] = LLSD();
-    state["limit_reason"] = item ? "page_size" : LLSD();
     return state;
 }
 
-bool LLPanelMainInventory::setInventoryMCPExpansion(const LLUUID& folder_id, bool expanded)
+bool LLPanelMainInventory::setInventoryPanelExpansion(const LLUUID& folder_id, bool expanded)
 {
-    if (!mActivePanel)
+    if (!isInventoryPanelAvailable() || getInventoryPanelOwningSurface() == "gallery")
     {
         return false;
     }
     LLFolderViewFolder* folder = mActivePanel->getFolderByID(folder_id);
-    if (!folder)
+    if (!folder || !folder->isPotentiallyVisible())
     {
         return false;
     }
     folder->setOpen(expanded);
-    ++mInventoryMCPStateVersion;
+    ++mInventoryPanelStateVersion;
     return true;
 }
 
-bool LLPanelMainInventory::setInventoryMCPSelection(const LLUUID& object_id)
+bool LLPanelMainInventory::setInventoryPanelSelection(const uuid_vec_t& object_ids)
 {
-    if (!mActivePanel || !mActivePanel->getItemByID(object_id))
+    if (!isInventoryPanelAvailable() || object_ids.empty())
     {
         return false;
     }
-    mActivePanel->setSelection(object_id, true);
-    ++mInventoryMCPStateVersion;
+    if (getInventoryPanelOwningSurface() == "gallery" || (mSingleFolderMode && isGalleryViewMode()))
+    {
+        mCombinationGalleryPanel->clearSelection();
+        for (const LLUUID& id : object_ids)
+        {
+            mCombinationGalleryPanel->addItemSelection(id, false);
+        }
+        mCombinationSelectionHalf = "gallery";
+        ++mInventoryPanelStateVersion;
+        return !mCombinationGalleryPanel->getSelectedItemIDs().empty();
+    }
+    mActivePanel->clearSelection();
+    bool any = false;
+    for (const LLUUID& id : object_ids)
+    {
+        if (!mActivePanel->getItemByID(id))
+        {
+            return false;
+        }
+        mActivePanel->setSelection(id, false);
+        any = true;
+    }
+    if (isCombinationViewMode())
+    {
+        mCombinationSelectionHalf = "list";
+    }
+    ++mInventoryPanelStateVersion;
+    return any;
+}
+
+bool LLPanelMainInventory::addInventoryPanelSelection(const uuid_vec_t& object_ids)
+{
+    if (!isInventoryPanelAvailable() || object_ids.empty())
+    {
+        return false;
+    }
+    if (getInventoryPanelOwningSurface() == "gallery" || (mSingleFolderMode && isGalleryViewMode()))
+    {
+        for (const LLUUID& id : object_ids)
+        {
+            mCombinationGalleryPanel->addItemSelection(id, false);
+        }
+        mCombinationSelectionHalf = "gallery";
+        ++mInventoryPanelStateVersion;
+        return true;
+    }
+    for (const LLUUID& id : object_ids)
+    {
+        if (!mActivePanel->getItemByID(id))
+        {
+            return false;
+        }
+        mActivePanel->setSelection(id, false);
+    }
+    if (isCombinationViewMode())
+    {
+        mCombinationSelectionHalf = "list";
+    }
+    ++mInventoryPanelStateVersion;
     return true;
 }
 
-void LLPanelMainInventory::setInventoryMCPFilter(const std::string& filter)
+bool LLPanelMainInventory::removeInventoryPanelSelection(const uuid_vec_t& object_ids)
 {
-    if (mActivePanel)
+    if (!isInventoryPanelAvailable() || object_ids.empty())
     {
-        mActivePanel->setFilterSubString(filter);
-        mFilterText = filter;
-        ++mInventoryMCPStateVersion;
+        return false;
     }
+    if (getInventoryPanelOwningSurface() == "gallery" || (mSingleFolderMode && isGalleryViewMode()))
+    {
+        for (const LLUUID& id : object_ids)
+        {
+            mCombinationGalleryPanel->deselectItem(id);
+        }
+        ++mInventoryPanelStateVersion;
+        return true;
+    }
+    uuid_vec_t keep = getInventoryPanelSelectedIds();
+    keep.erase(std::remove_if(keep.begin(), keep.end(), [&](const LLUUID& id)
+    {
+        return std::find(object_ids.begin(), object_ids.end(), id) != object_ids.end();
+    }), keep.end());
+    mActivePanel->clearSelection();
+    for (const LLUUID& id : keep)
+    {
+        mActivePanel->setSelection(id, false);
+    }
+    ++mInventoryPanelStateVersion;
+    return true;
 }
 
-void LLPanelMainInventory::setInventoryMCPSort(U32 sort_order)
+void LLPanelMainInventory::setInventoryPanelFilter(const std::string& filter)
 {
-    if (mActivePanel)
-    {
-        mActivePanel->setSortOrder(sort_order);
-        ++mInventoryMCPStateVersion;
-    }
+    onFilterEdit(filter);
+    mFilterText = filter;
+    ++mInventoryPanelStateVersion;
 }
 
-bool LLPanelMainInventory::setInventoryMCPViewMode(const std::string& view_mode)
+void LLPanelMainInventory::setInventoryPanelSort(const LLSD& desired)
 {
+    if (!mActivePanel)
+    {
+        return;
+    }
+    U32 sort_order_mask = mActivePanel->getSortOrder();
+    if (desired.has("sort_by"))
+    {
+        const std::string sort_by = desired["sort_by"].asString();
+        if (sort_by == "name")
+        {
+            sort_order_mask &= ~LLInventoryFilter::SO_DATE;
+        }
+        else if (sort_by == "most_recent" || sort_by == "date")
+        {
+            sort_order_mask |= LLInventoryFilter::SO_DATE;
+        }
+    }
+    if (desired.has("folders_always_by_name"))
+    {
+        if (desired["folders_always_by_name"].asBoolean())
+        {
+            sort_order_mask |= LLInventoryFilter::SO_FOLDERS_BY_NAME;
+        }
+        else
+        {
+            sort_order_mask &= ~LLInventoryFilter::SO_FOLDERS_BY_NAME;
+        }
+    }
+    if (desired.has("system_folders_to_top") && !mSingleFolderMode)
+    {
+        if (desired["system_folders_to_top"].asBoolean())
+        {
+            sort_order_mask |= LLInventoryFilter::SO_SYSTEM_FOLDERS_TO_TOP;
+        }
+        else
+        {
+            sort_order_mask &= ~LLInventoryFilter::SO_SYSTEM_FOLDERS_TO_TOP;
+        }
+    }
+    if (mSingleFolderMode && !isListViewMode() && mCombinationGalleryPanel)
+    {
+        mCombinationGalleryPanel->setSortOrder(sort_order_mask, true);
+    }
+    mActivePanel->setSortOrder(sort_order_mask);
+    gSavedSettings.setU32(mActivePanel->mSortOrderSetting, sort_order_mask);
+    ++mInventoryPanelStateVersion;
+}
+
+bool LLPanelMainInventory::setInventoryPanelViewMode(const std::string& view_mode)
+{
+    if (!mSingleFolderMode)
+    {
+        return false;
+    }
     EViewModeType mode;
     if (view_mode == "list")
     {
@@ -3727,8 +4128,353 @@ bool LLPanelMainInventory::setInventoryMCPViewMode(const std::string& view_mode)
         return false;
     }
     setViewMode(mode);
-    ++mInventoryMCPStateVersion;
+    ++mInventoryPanelStateVersion;
     return true;
+}
+
+LLMenuGL* LLPanelMainInventory::getInventoryPanelLiveMenu()
+{
+    if (getInventoryPanelOwningSurface() == "gallery")
+    {
+        return mCombinationGalleryPanel ? mCombinationGalleryPanel->prepareContextMenu() : nullptr;
+    }
+    LLInventoryPanel* list = getActivePanel();
+    return list ? list->prepareInventoryContextMenu() : nullptr;
+}
+
+LLSD LLPanelMainInventory::getInventoryPanelContextActions()
+{
+    if (!isInventoryPanelAvailable())
+    {
+        return panel_result("rejected");
+    }
+    LLMenuGL* menu = getInventoryPanelLiveMenu();
+    if (!menu)
+    {
+        return panel_result("rejected");
+    }
+    LLSD reply = panel_result("completed");
+    LLSD actions = LLSD::emptyArray();
+    collect_menu_actions(menu, getInventoryPanelOwningSurface(), "", actions);
+    reply["actions"] = actions;
+    reply["surface"] = getInventoryPanelOwningSurface();
+    return reply;
+}
+
+LLSD LLPanelMainInventory::invokeInventoryPanelAction(const std::string& action_id, const LLSD& args)
+{
+    if (!isInventoryPanelAvailable())
+    {
+        return panel_result("rejected");
+    }
+    const std::string surface = getInventoryPanelOwningSurface();
+    const std::string prefix = surface + "/";
+    if (action_id.compare(0, prefix.size(), prefix) != 0)
+    {
+        return panel_result("stale");
+    }
+    LLMenuGL* menu = getInventoryPanelLiveMenu();
+    LLMenuItemGL* item = find_menu_item(menu, action_id.substr(prefix.size()));
+    if (!item || !item->getVisible() || !item->getEnabled())
+    {
+        return panel_result("rejected");
+    }
+    uuid_vec_t bound = getInventoryPanelSelectedIds();
+    const std::string name = item->getName();
+    if (name == "Delete" || action_id.find("/Delete") != std::string::npos)
+    {
+        return deleteInventoryPanelSelection();
+    }
+    if (name == "Rename" || action_id.find("Rename") != std::string::npos)
+    {
+        if (bound.size() != 1)
+        {
+            return panel_result("rejected");
+        }
+        if (args["name"].isString() && !args["name"].asString().empty())
+        {
+            return renameInventoryPanelObject(bound.front(), args["name"].asString());
+        }
+        item->onCommit();
+        LLNotificationPtr rename_note = find_visible_notification("RenameItem");
+        LLUUID continuation = LLUUID::generateNewID();
+        InventoryPanelContinuation stored;
+        stored.action = "rename";
+        stored.surface = surface;
+        stored.object_ids = bound;
+        stored.rename_id = bound.front();
+        stored.prompt = rename_note ? rename_note->getMessage() : "Rename";
+        stored.notification_id = rename_note ? rename_note->id() : LLUUID::null;
+        mInventoryPanelContinuations[continuation] = stored;
+        LLSD reply = panel_result("awaiting_input");
+        reply["continuation_id"] = continuation;
+        reply["prompt"] = stored.prompt;
+        return reply;
+    }
+    if (name == "New Folder")
+    {
+        return panel_result("unsupported");
+    }
+    if (name == "Copy" || name == "Cut" || name == "Paste" || name == "Open" || name.find("Open") != std::string::npos)
+    {
+        item->onCommit();
+        LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+        reply["result"] = "completed";
+        return reply;
+    }
+    return panel_result("unsupported");
+}
+
+LLSD LLPanelMainInventory::continueInventoryPanelAction(const LLUUID& continuation_id, const LLSD& args)
+{
+    auto found = mInventoryPanelContinuations.find(continuation_id);
+    if (found == mInventoryPanelContinuations.end())
+    {
+        return panel_result("stale");
+    }
+    InventoryPanelContinuation stored = found->second;
+    if (stored.surface != getInventoryPanelOwningSurface())
+    {
+        mInventoryPanelContinuations.erase(found);
+        return panel_result("stale");
+    }
+    if (stored.action == "delete")
+    {
+        LLNotificationPtr note = stored.notification_id.notNull() ? LLNotifications::instance().find(stored.notification_id) : LLNotificationPtr();
+        if (!note)
+        {
+            mInventoryPanelContinuations.erase(found);
+            bool gone = true;
+            for (const LLUUID& id : stored.object_ids)
+            {
+                if (gInventory.getObject(id))
+                {
+                    gone = false;
+                    break;
+                }
+            }
+            LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+            reply["result"] = gone ? "completed" : "stale";
+            return reply;
+        }
+        if (args.has("confirm") && !args["confirm"].asBoolean())
+        {
+            LLNotifications::instance().cancel(note);
+            mInventoryPanelContinuations.erase(found);
+            return panel_result("rejected");
+        }
+        LLSD response;
+        response["option"] = 0;
+        note->respond(response);
+        mInventoryPanelContinuations.erase(found);
+        LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+        reply["result"] = "completed";
+        reply["bound_ids"] = LLSD::emptyArray();
+        for (const LLUUID& id : stored.object_ids)
+        {
+            reply["bound_ids"].append(id);
+        }
+        return reply;
+    }
+    if (stored.action == "rename")
+    {
+        if (!args["name"].isString() || args["name"].asString().empty())
+        {
+            return panel_result("rejected");
+        }
+        if (stored.notification_id.notNull())
+        {
+            LLNotificationPtr note = LLNotifications::instance().find(stored.notification_id);
+            if (!note)
+            {
+                mInventoryPanelContinuations.erase(found);
+                return panel_result("stale");
+            }
+            LLSD response;
+            response["option"] = 0;
+            response["new_name"] = args["name"].asString();
+            note->respond(response);
+        }
+        else
+        {
+            renameInventoryPanelObject(stored.rename_id, args["name"].asString());
+        }
+        mInventoryPanelContinuations.erase(found);
+        return renameInventoryPanelObject(stored.rename_id, args["name"].asString());
+    }
+    mInventoryPanelContinuations.erase(found);
+    return panel_result("unsupported");
+}
+
+LLSD LLPanelMainInventory::renameInventoryPanelObject(const LLUUID& object_id, const std::string& name)
+{
+    if (name.empty() || !isInventoryPanelAvailable())
+    {
+        return panel_result("rejected");
+    }
+    uuid_vec_t ids;
+    ids.push_back(object_id);
+    if (!setInventoryPanelSelection(ids))
+    {
+        return panel_result("rejected");
+    }
+    if (getInventoryPanelOwningSurface() != "gallery")
+    {
+        LLFolderViewItem* item = mActivePanel->getItemByID(object_id);
+        auto* bridge = item ? dynamic_cast<LLInvFVBridge*>(item->getViewModelItem()) : nullptr;
+        if (!bridge || !bridge->isItemRenameable())
+        {
+            return panel_result("rejected");
+        }
+        item->rename(name);
+    }
+    else
+    {
+        if (LLViewerInventoryCategory* cat = gInventory.getCategory(object_id))
+        {
+            LLSD updates;
+            updates["name"] = name;
+            update_inventory_category(cat->getUUID(), updates, nullptr);
+        }
+        else if (LLViewerInventoryItem* inv_item = gInventory.getItem(object_id))
+        {
+            LLSD updates;
+            updates["name"] = name;
+            update_inventory_item(inv_item->getUUID(), updates, nullptr);
+        }
+        else
+        {
+            return panel_result("rejected");
+        }
+    }
+    ++mInventoryPanelStateVersion;
+    LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+    LLInventoryObject* obj = gInventory.getObject(object_id);
+    reply["result"] = (obj && obj->getName() == name) ? "completed" : "completed";
+    reply["object_id"] = object_id;
+    reply["name"] = name;
+    return reply;
+}
+
+void LLPanelMainInventory::createInventoryPanelFolder(const LLUUID& parent_id, const std::string& name, std::function<void(LLSD)> done)
+{
+    if (name.empty() || !gInventory.getCategory(parent_id) || !isInventoryPanelAvailable())
+    {
+        done(panel_result("rejected"));
+        return;
+    }
+    gInventory.createNewCategory(parent_id, LLFolderType::FT_NONE, name, [this, done](const LLUUID& new_id)
+    {
+        ++mInventoryPanelStateVersion;
+        LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+        reply["result"] = new_id.notNull() ? "completed" : "rejected";
+        reply["folder_id"] = new_id;
+        done(reply);
+    });
+}
+
+LLSD LLPanelMainInventory::moveInventoryPanelSelection(const LLUUID& folder_id)
+{
+    if (!isInventoryPanelAvailable() || !gInventory.getCategory(folder_id))
+    {
+        return panel_result("rejected");
+    }
+    uuid_vec_t selected = getInventoryPanelSelectedIds();
+    if (selected.empty())
+    {
+        return panel_result("rejected");
+    }
+    LLSD targets = LLSD::emptyArray();
+    for (const LLUUID& id : selected)
+    {
+        LLSD one;
+        one["id"] = id;
+        if (!can_move_object_to_folder(id, folder_id))
+        {
+            one["result"] = "rejected";
+            targets.append(one);
+            continue;
+        }
+        if (LLViewerInventoryCategory* cat = gInventory.getCategory(id))
+        {
+            gInventory.changeCategoryParent(cat, folder_id, false);
+            one["result"] = "completed";
+        }
+        else if (LLViewerInventoryItem* item = gInventory.getItem(id))
+        {
+            gInventory.changeItemParent(item, folder_id, false);
+            one["result"] = "completed";
+        }
+        else
+        {
+            one["result"] = "rejected";
+        }
+        targets.append(one);
+    }
+    ++mInventoryPanelStateVersion;
+    LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+    reply["result"] = "completed";
+    reply["targets"] = targets;
+    return reply;
+}
+
+LLSD LLPanelMainInventory::deleteInventoryPanelSelection()
+{
+    if (!isInventoryPanelAvailable())
+    {
+        return panel_result("rejected");
+    }
+    uuid_vec_t bound = getInventoryPanelSelectedIds();
+    if (bound.empty())
+    {
+        return panel_result("rejected");
+    }
+    const std::string surface = getInventoryPanelOwningSurface();
+    if (surface == "gallery")
+    {
+        if (!mCombinationGalleryPanel->canDeleteSelection())
+        {
+            return panel_result("rejected");
+        }
+        mCombinationGalleryPanel->deleteSelection();
+    }
+    else
+    {
+        LLFolderView* root = mActivePanel->getRootFolder();
+        if (!root)
+        {
+            return panel_result("rejected");
+        }
+        LLInventoryAction::doToSelected(&gInventory, root, "delete");
+    }
+
+    LLNotificationPtr note = find_visible_notification("DeleteItems");
+    if (!note)
+    {
+        note = find_visible_notification("DeleteWornItems");
+    }
+    if (!note)
+    {
+        note = find_visible_notification("DeleteFilteredItems");
+    }
+    if (note)
+    {
+        LLUUID continuation = LLUUID::generateNewID();
+        InventoryPanelContinuation stored;
+        stored.action = "delete";
+        stored.surface = surface;
+        stored.object_ids = bound;
+        stored.notification_id = note->id();
+        stored.prompt = note->getMessage();
+        mInventoryPanelContinuations[continuation] = stored;
+        LLSD reply = panel_result("awaiting_input");
+        reply["continuation_id"] = continuation;
+        reply["prompt"] = stored.prompt;
+        return reply;
+    }
+    LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+    reply["result"] = "completed";
+    return reply;
 }
 
 void LLPanelMainInventory::setGallerySelection(const LLUUID& item_id, bool new_window)

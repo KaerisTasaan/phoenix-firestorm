@@ -36,10 +36,13 @@
 
 #include "llfolderview.h"
 
+#include <functional>
+#include <map>
 #include <memory> // <FS:PP> FIRE-35598: Custom filters in inventory (feature idea: Catznip)
 
 class LLComboBox;
 class LLFolderViewItem;
+class LLMenuGL;
 class LLInventoryPanel;
 class LLInventoryGallery;
 class LLSaveFolderState;
@@ -154,12 +157,22 @@ public:
 
     LLInventoryFilter& getCurrentFilter();
 
-    LLSD getInventoryMCPState(unsigned max_rows) const;
-    bool setInventoryMCPExpansion(const LLUUID& folder_id, bool expanded);
-    bool setInventoryMCPSelection(const LLUUID& object_id);
-    void setInventoryMCPFilter(const std::string& filter);
-    void setInventoryMCPSort(U32 sort_order);
-    bool setInventoryMCPViewMode(const std::string& view_mode);
+    LLSD getInventoryPanelState(unsigned max_rows) const;
+    bool setInventoryPanelExpansion(const LLUUID& folder_id, bool expanded);
+    bool setInventoryPanelSelection(const uuid_vec_t& object_ids);
+    bool addInventoryPanelSelection(const uuid_vec_t& object_ids);
+    bool removeInventoryPanelSelection(const uuid_vec_t& object_ids);
+    void setInventoryPanelFilter(const std::string& filter);
+    void setInventoryPanelSort(const LLSD& desired);
+    bool setInventoryPanelViewMode(const std::string& view_mode);
+    LLSD getInventoryPanelContextActions();
+    LLSD invokeInventoryPanelAction(const std::string& action_id, const LLSD& args);
+    LLSD continueInventoryPanelAction(const LLUUID& continuation_id, const LLSD& args);
+    LLSD renameInventoryPanelObject(const LLUUID& object_id, const std::string& name);
+    void createInventoryPanelFolder(const LLUUID& parent_id, const std::string& name, std::function<void(LLSD)> done);
+    LLSD moveInventoryPanelSelection(const LLUUID& folder_id);
+    LLSD deleteInventoryPanelSelection();
+    bool isInventoryPanelAvailable() const;
 
     void setParentSidepanel(LLSidepanelInventory* parent_sidepanel) { mParentSidepanel = parent_sidepanel; }
     void setInboxPanel(LLPanelMarketplaceInbox* inbox_panel) { mInboxPanel = inbox_panel; }
@@ -285,9 +298,22 @@ private:
 
     std::unique_ptr<class FSInventoryCustomTabs> mCustomTabs; // <FS:PP> FIRE-35598: Custom filters in inventory (feature idea: Catznip)
 
-    LLUUID                      mInventoryMCPPanelToken{ LLUUID::generateNewID() };
-    LLUUID                      mInventoryMCPSessionID{ LLUUID::generateNewID() };
-    U64                         mInventoryMCPStateVersion = 0;
+    U64                         mInventoryPanelStateVersion = 0;
+    std::string                 mCombinationSelectionHalf{"list"};
+    struct InventoryPanelContinuation
+    {
+        std::string action;
+        std::string surface;
+        uuid_vec_t object_ids;
+        LLUUID notification_id;
+        std::string prompt;
+        LLUUID rename_id;
+        std::string pending_name;
+    };
+    std::map<LLUUID, InventoryPanelContinuation> mInventoryPanelContinuations;
+    std::string getInventoryPanelOwningSurface() const;
+    uuid_vec_t getInventoryPanelSelectedIds() const;
+    LLMenuGL* getInventoryPanelLiveMenu();
 
     boost::signals2::connection mListViewRootUpdatedConnection;
     boost::signals2::connection mGalleryRootUpdatedConnection;

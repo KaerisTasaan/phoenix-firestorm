@@ -38,6 +38,7 @@
 #include "llfloatersidepanelcontainer.h"
 #include "llfolderview.h"
 #include "llfolderviewitem.h"
+#include "llmenugl.h"
 #include "llfloaterimcontainer.h"
 #include "llimview.h"
 #include "llinspecttexture.h"
@@ -2533,6 +2534,12 @@ void LLInventoryPanel::updateSelection()
     {
         setSelectionByID(mSelectThisID, mFocusSelection);
     }
+}
+
+LLMenuGL* LLInventoryPanel::prepareInventoryContextMenu()
+{
+    LLFolderView* root = getRootFolder();
+    return root ? root->preparePopupMenu() : nullptr;
 }
 
 void LLInventoryPanel::doToSelected(const LLSD& userdata)

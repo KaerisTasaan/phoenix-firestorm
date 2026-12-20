@@ -1484,6 +1484,29 @@ void LLInventoryGallery::onFocusReceived()
     LLPanel::onFocusReceived();
 }
 
+LLContextMenu* LLInventoryGallery::prepareContextMenu()
+{
+    uuid_vec_t selected_uuids(mSelectedItemIDs.begin(), mSelectedItemIDs.end());
+    if (selected_uuids.empty())
+    {
+        if (!mRootGalleryMenu || mFolderID.isNull())
+        {
+            return nullptr;
+        }
+        selected_uuids.push_back(mFolderID);
+        mRootGalleryMenu->setRootFolder(true);
+        mRootGalleryMenu->setSelectedUUIDs(selected_uuids);
+        return mRootGalleryMenu->createMenu();
+    }
+    if (!mInventoryGalleryMenu)
+    {
+        return nullptr;
+    }
+    mInventoryGalleryMenu->setRootFolder(false);
+    mInventoryGalleryMenu->setSelectedUUIDs(selected_uuids);
+    return mInventoryGalleryMenu->createMenu();
+}
+
 void LLInventoryGallery::showContextMenu(LLUICtrl* ctrl, S32 x, S32 y, const LLUUID& item_id)
 {
     if (mInventoryGalleryMenu && item_id.notNull())

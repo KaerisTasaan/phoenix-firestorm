@@ -263,6 +263,7 @@ public:
 
     bool useLabelSuffix() const { return mUseLabelSuffix; }
     virtual void updateMenu();
+    LLMenuGL* preparePopupMenu();
 
     void finishRenamingItem( void );
 

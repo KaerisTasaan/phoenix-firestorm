@@ -45,6 +45,7 @@ class LLInventoryFolderViewModelBuilder;
 class LLInvPanelComplObserver;
 class LLFolderViewModelInventory;
 class LLFolderViewGroupedItemBridge;
+class LLMenuGL;
 
 namespace LLInitParam
 {
@@ -222,6 +223,7 @@ public:
     // This method is called when something has changed about the inventory.
     void modelChanged(U32 mask);
     LLFolderView* getRootFolder() { return mFolderRoot.get(); }
+    LLMenuGL* prepareInventoryContextMenu();
     LLUUID getRootFolderID();
     LLScrollContainer* getScrollableContainer() { return mScroller; }
     bool getAllowDropOnRoot() { return mParams.allow_drop_on_root; }

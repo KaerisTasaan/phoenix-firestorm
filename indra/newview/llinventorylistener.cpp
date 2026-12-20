@@ -31,13 +31,17 @@
 #include "llappearancemgr.h"
 #include "llinventorybridge.h"
 #include "llinventoryfunctions.h"
-#include "llinventorymcpcontract.h"
+#include "llinventoryobserver.h"
 #include "llinventorypanel.h"
+#include "llfloaterreg.h"
+#include "llfloater.h"
 #include "llpanelmaininventory.h"
 #include "llsidepanelinventory.h"
 #include "lltransutil.h"
 #include "llwearableitemslist.h"
 #include "stringize.h"
+
+#include <memory>
 
 LLInventoryListener::LLInventoryListener()
   : LLEventAPI("LLInventory",
@@ -85,7 +89,7 @@ LLInventoryListener::LLInventoryListener()
     add("getUIState",
         "Return the bounded state of the active inventory panel.",
         &LLInventoryListener::getUIState,
-        llsd::map("max_rows", LLSD(), "reply", LLSD()));
+        llsd::map("reply", LLSD()));
     add("expandFolder",
         "Expand a folder in the active inventory panel.",
         &LLInventoryListener::expandFolder,
@@ -94,26 +98,62 @@ LLInventoryListener::LLInventoryListener()
         "Collapse a folder in the active inventory panel.",
         &LLInventoryListener::collapseFolder,
         llsd::map("folder_id", LLSD(), "reply", LLSD()));
-    add("selectObject",
-        "Select an object in the active inventory panel.",
-        &LLInventoryListener::selectObject,
-        llsd::map("object_id", LLSD(), "reply", LLSD()));
     add("setFilter",
         "Set the filter text in the active inventory panel.",
         &LLInventoryListener::setFilter,
         llsd::map("filter", LLSD(), "reply", LLSD()));
     add("setSort",
-        "Set the sort order in the active inventory panel.",
+        "Set sort values in the active inventory panel.",
         &LLInventoryListener::setSort,
-        llsd::map("sort_order", LLSD(), "reply", LLSD()));
+        llsd::map("reply", LLSD()));
     add("setViewMode",
         "Set the active inventory panel view mode.",
         &LLInventoryListener::setViewMode,
         llsd::map("view_mode", LLSD(), "reply", LLSD()));
+    add("selectObjects",
+        "Replace the selection in the owning inventory surface.",
+        &LLInventoryListener::selectObjects,
+        llsd::map("object_ids", LLSD(), "reply", LLSD()));
+    add("addToSelection",
+        "Add objects to the selection in the owning inventory surface.",
+        &LLInventoryListener::addToSelection,
+        llsd::map("object_ids", LLSD(), "reply", LLSD()));
+    add("removeFromSelection",
+        "Remove objects from the selection in the owning inventory surface.",
+        &LLInventoryListener::removeFromSelection,
+        llsd::map("object_ids", LLSD(), "reply", LLSD()));
     add("getContextActions",
-        "Return available context actions for an inventory object.",
+        "Return the live context menu of the owning inventory surface.",
         &LLInventoryListener::getContextActions,
-        llsd::map("object_id", LLSD(), "reply", LLSD()));
+        llsd::map("reply", LLSD()));
+    add("invokeContextAction",
+        "Run one live context action on the owning inventory surface.",
+        &LLInventoryListener::invokeContextAction,
+        llsd::map("action_id", LLSD(), "reply", LLSD()));
+    add("continueAction",
+        "Continue an inventory action that returned awaiting_input.",
+        &LLInventoryListener::continueAction,
+        llsd::map("continuation_id", LLSD(), "reply", LLSD()));
+    add("renameObject",
+        "Rename one inventory object and reply after the stored name matches.",
+        &LLInventoryListener::renameObject,
+        llsd::map("object_id", LLSD(), "name", LLSD(), "reply", LLSD()));
+    add("createFolder",
+        "Create a folder and reply with the new folder UUID.",
+        &LLInventoryListener::createFolder,
+        llsd::map("parent_id", LLSD(), "name", LLSD(), "reply", LLSD()));
+    add("moveObjects",
+        "Move the bound selection into the named folder.",
+        &LLInventoryListener::moveObjects,
+        llsd::map("folder_id", LLSD(), "reply", LLSD()));
+    add("deleteSelection",
+        "Delete the current selection of the owning inventory surface.",
+        &LLInventoryListener::deleteSelection,
+        llsd::map("reply", LLSD()));
+    add("openPanel",
+        "Open the inventory panel.",
+        &LLInventoryListener::openPanel,
+        llsd::map("reply", LLSD()));
     add("resolveLink",
         "Resolve an inventory link without changing viewer state.",
         &LLInventoryListener::resolveLink,
@@ -269,129 +309,463 @@ void LLInventoryListener::collectDescendantsIf(LLSD const &data)
     add_objects_info(response, cat_array, item_array);
 }
 
+namespace
+{
+const unsigned INVENTORY_PANEL_MAX_PAGE_SIZE = 100;
+const unsigned INVENTORY_MAX_LINK_DEPTH = 8;
+
+LLPanelMainInventory* require_inventory_panel(LLEventAPI::Response& response)
+{
+    LLPanelMainInventory* panel = active_inventory_main_panel();
+    if (!panel || !panel->isInventoryPanelAvailable())
+    {
+        response.setResponse(llsd::map("result", "rejected"));
+        return nullptr;
+    }
+    return panel;
+}
+
+void reply_panel_state(LLEventAPI::Response& response, LLPanelMainInventory* panel)
+{
+    LLSD state = panel->getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+    if (!state.has("result"))
+    {
+        state["result"] = "completed";
+    }
+    response.setResponse(state);
+}
+
+class InventoryNameWait : public LLInventoryObserver
+{
+public:
+    InventoryNameWait(const LLUUID& object_id, const std::string& name, std::shared_ptr<LLEventAPI::Response> response)
+        : mObjectID(object_id), mName(name), mResponse(response)
+    {
+    }
+
+    void changed(U32) override
+    {
+        LLInventoryObject* obj = gInventory.getObject(mObjectID);
+        if (obj && obj->getName() == mName)
+        {
+            LLSD reply = mResponse->mResp;
+            reply["result"] = "completed";
+            reply["object_id"] = mObjectID;
+            reply["name"] = mName;
+            mResponse->setResponse(reply);
+            gInventory.removeObserver(this);
+            mResponse.reset();
+            delete this;
+        }
+    }
+
+private:
+    LLUUID mObjectID;
+    std::string mName;
+    std::shared_ptr<LLEventAPI::Response> mResponse;
+};
+
+class InventoryGoneWait : public LLInventoryObserver
+{
+public:
+    InventoryGoneWait(const uuid_vec_t& object_ids, LLPanelMainInventory* panel, std::shared_ptr<LLEventAPI::Response> response)
+        : mObjectIDs(object_ids), mPanel(panel), mResponse(response)
+    {
+    }
+
+    void changed(U32) override
+    {
+        for (const LLUUID& id : mObjectIDs)
+        {
+            if (gInventory.getObject(id))
+            {
+                return;
+            }
+        }
+        LLSD reply = mPanel ? mPanel->getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE) : LLSD();
+        reply["result"] = "completed";
+        mResponse->setResponse(reply);
+        gInventory.removeObserver(this);
+        mResponse.reset();
+        delete this;
+    }
+
+private:
+    uuid_vec_t mObjectIDs;
+    LLPanelMainInventory* mPanel;
+    std::shared_ptr<LLEventAPI::Response> mResponse;
+};
+
+bool inventory_ids_gone(const uuid_vec_t& object_ids)
+{
+    for (const LLUUID& id : object_ids)
+    {
+        if (gInventory.getObject(id))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void wait_for_name(const LLUUID& object_id, const std::string& name, std::shared_ptr<LLEventAPI::Response> response)
+{
+    LLInventoryObject* obj = gInventory.getObject(object_id);
+    if (obj && obj->getName() == name)
+    {
+        LLSD reply = response->mResp;
+        reply["result"] = "completed";
+        reply["object_id"] = object_id;
+        reply["name"] = name;
+        response->setResponse(reply);
+        return;
+    }
+    InventoryNameWait* waiter = new InventoryNameWait(object_id, name, response);
+    gInventory.addObserver(waiter);
+}
+
+void wait_for_gone(const uuid_vec_t& object_ids, LLPanelMainInventory* panel, std::shared_ptr<LLEventAPI::Response> response)
+{
+    if (inventory_ids_gone(object_ids))
+    {
+        LLSD reply = panel->getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+        reply["result"] = "completed";
+        response->setResponse(reply);
+        return;
+    }
+    InventoryGoneWait* waiter = new InventoryGoneWait(object_ids, panel, response);
+    gInventory.addObserver(waiter);
+}
+}
+
 void LLInventoryListener::getUIState(LLSD const &data)
 {
     Response response(LLSD(), data);
-    LLPanelMainInventory* panel = active_inventory_main_panel();
+    LLPanelMainInventory* panel = require_inventory_panel(response);
     if (!panel)
     {
-        return response.error("The inventory panel is unavailable");
+        return;
     }
 
-    unsigned max_rows = LLInventoryMCP::MAX_PAGE_SIZE;
+    unsigned max_rows = INVENTORY_PANEL_MAX_PAGE_SIZE;
     if (data["max_rows"].isInteger())
     {
         const S32 requested = data["max_rows"].asInteger();
         if (requested < 1)
         {
-            return response.error("max_rows must be greater than zero");
+            response.setResponse(llsd::map("result", "rejected"));
+            return;
         }
         max_rows = static_cast<unsigned>(requested);
     }
-    response.setResponse(panel->getInventoryMCPState(max_rows));
+    LLSD state = panel->getInventoryPanelState(max_rows);
+    if (!state.has("result"))
+    {
+        state["result"] = "completed";
+    }
+    response.setResponse(state);
 }
 
 void LLInventoryListener::expandFolder(LLSD const &data)
 {
     Response response(LLSD(), data);
-    LLPanelMainInventory* panel = active_inventory_main_panel();
-    if (!panel || !panel->setInventoryMCPExpansion(data["folder_id"].asUUID(), true))
+    LLPanelMainInventory* panel = require_inventory_panel(response);
+    if (!panel || !panel->setInventoryPanelExpansion(data["folder_id"].asUUID(), true))
     {
-        return response.error("The folder is unavailable in the active inventory panel");
+        response.setResponse(llsd::map("result", "rejected"));
+        return;
     }
-    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
+    reply_panel_state(response, panel);
 }
 
 void LLInventoryListener::collapseFolder(LLSD const &data)
 {
     Response response(LLSD(), data);
-    LLPanelMainInventory* panel = active_inventory_main_panel();
-    if (!panel || !panel->setInventoryMCPExpansion(data["folder_id"].asUUID(), false))
+    LLPanelMainInventory* panel = require_inventory_panel(response);
+    if (!panel || !panel->setInventoryPanelExpansion(data["folder_id"].asUUID(), false))
     {
-        return response.error("The folder is unavailable in the active inventory panel");
+        response.setResponse(llsd::map("result", "rejected"));
+        return;
     }
-    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
-}
-
-void LLInventoryListener::selectObject(LLSD const &data)
-{
-    Response response(LLSD(), data);
-    LLPanelMainInventory* panel = active_inventory_main_panel();
-    if (!panel || !panel->setInventoryMCPSelection(data["object_id"].asUUID()))
-    {
-        return response.error("The object is unavailable in the active inventory panel");
-    }
-    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
+    reply_panel_state(response, panel);
 }
 
 void LLInventoryListener::setFilter(LLSD const &data)
 {
     Response response(LLSD(), data);
-    LLPanelMainInventory* panel = active_inventory_main_panel();
+    LLPanelMainInventory* panel = require_inventory_panel(response);
     if (!panel || !data["filter"].isString())
     {
-        return response.error("The inventory panel or filter is unavailable");
+        response.setResponse(llsd::map("result", "rejected"));
+        return;
     }
-    panel->setInventoryMCPFilter(data["filter"].asString());
-    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
+    panel->setInventoryPanelFilter(data["filter"].asString());
+    reply_panel_state(response, panel);
 }
 
 void LLInventoryListener::setSort(LLSD const &data)
 {
     Response response(LLSD(), data);
-    LLPanelMainInventory* panel = active_inventory_main_panel();
-    if (!panel || !data["sort_order"].isInteger())
+    LLPanelMainInventory* panel = require_inventory_panel(response);
+    if (!panel)
     {
-        return response.error("The inventory panel or sort order is unavailable");
+        return;
     }
-    panel->setInventoryMCPSort(static_cast<U32>(data["sort_order"].asInteger()));
-    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
+    panel->setInventoryPanelSort(data);
+    reply_panel_state(response, panel);
 }
 
 void LLInventoryListener::setViewMode(LLSD const &data)
 {
     Response response(LLSD(), data);
-    LLPanelMainInventory* panel = active_inventory_main_panel();
+    LLPanelMainInventory* panel = require_inventory_panel(response);
     if (!panel || !data["view_mode"].isString() ||
-        !panel->setInventoryMCPViewMode(data["view_mode"].asString()))
+        !panel->setInventoryPanelViewMode(data["view_mode"].asString()))
     {
-        return response.error("The inventory panel or view mode is unavailable");
+        response.setResponse(llsd::map("result", "rejected"));
+        return;
     }
-    response.setResponse(panel->getInventoryMCPState(LLInventoryMCP::MAX_PAGE_SIZE));
+    reply_panel_state(response, panel);
+}
+
+void LLInventoryListener::selectObjects(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(response);
+    uuid_vec_t ids = LLSDParam<uuid_vec_t>(data["object_ids"]);
+    if (!panel || !panel->setInventoryPanelSelection(ids))
+    {
+        response.setResponse(llsd::map("result", "rejected"));
+        return;
+    }
+    reply_panel_state(response, panel);
+}
+
+void LLInventoryListener::addToSelection(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(response);
+    uuid_vec_t ids = LLSDParam<uuid_vec_t>(data["object_ids"]);
+    if (!panel || !panel->addInventoryPanelSelection(ids))
+    {
+        response.setResponse(llsd::map("result", "rejected"));
+        return;
+    }
+    reply_panel_state(response, panel);
+}
+
+void LLInventoryListener::removeFromSelection(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(response);
+    uuid_vec_t ids = LLSDParam<uuid_vec_t>(data["object_ids"]);
+    if (!panel || !panel->removeInventoryPanelSelection(ids))
+    {
+        response.setResponse(llsd::map("result", "rejected"));
+        return;
+    }
+    reply_panel_state(response, panel);
 }
 
 void LLInventoryListener::getContextActions(LLSD const &data)
 {
     Response response(LLSD(), data);
-    LLPanelMainInventory* panel = active_inventory_main_panel();
+    LLPanelMainInventory* panel = require_inventory_panel(response);
     if (!panel)
     {
-        return response.error("The inventory panel is unavailable");
+        return;
     }
+    response.setResponse(panel->getInventoryPanelContextActions());
+}
 
-    LLInventoryPanel* active_panel = panel->getActivePanel();
-    LLFolderViewItem* item = active_panel ? active_panel->getItemByID(data["object_id"].asUUID()) : nullptr;
-    auto* bridge = item
-        ? dynamic_cast<LLInvFVBridge*>(item->getViewModelItem())
-        : nullptr;
-    if (!bridge)
+void LLInventoryListener::invokeContextAction(LLSD const &data)
+{
+    auto response = std::make_shared<Response>(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(*response);
+    if (!panel || !data["action_id"].isString())
     {
-        return response.error("The object is unavailable in the active inventory panel");
+        response->setResponse(llsd::map("result", "rejected"));
+        return;
     }
-
-    LLSD actions = LLSD::emptyArray();
-    auto add_action = [&actions](const char* id, const char* label, bool available)
+    const std::string action_id = data["action_id"].asString();
+    const std::string new_folder = "New Folder";
+    if (action_id.size() >= new_folder.size() &&
+        action_id.compare(action_id.size() - new_folder.size(), new_folder.size(), new_folder) == 0)
     {
-        actions.append(llsd::map("id", id, "label", label, "available", available));
-    };
-    add_action("open", "Open", true);
-    add_action("rename", "Rename", bridge->isItemRenameable());
-    add_action("move", "Move", bridge->isItemMovable());
-    add_action("copy", "Copy", bridge->isItemCopyable());
-    add_action("delete", "Delete", bridge->isItemRemovable());
+        if (!data["name"].isString() || data["name"].asString().empty())
+        {
+            response->setResponse(llsd::map("result", "rejected"));
+            return;
+        }
+        LLSD actions = panel->getInventoryPanelContextActions();
+        bool found = false;
+        for (LLSD::array_const_iterator it = actions["actions"].beginArray(); it != actions["actions"].endArray(); ++it)
+        {
+            if ((*it)["id"].asString() == action_id && (*it)["enabled"].asBoolean() && (*it)["visible"].asBoolean())
+            {
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+        {
+            response->setResponse(llsd::map("result", "rejected"));
+            return;
+        }
+        LLSD state = panel->getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+        LLUUID parent = gInventory.getRootFolderID();
+        if (state["selected"].size() > 0)
+        {
+            parent = state["selected"][0].asUUID();
+        }
+        else if (state.has("single_folder_root"))
+        {
+            parent = state["single_folder_root"].asUUID();
+        }
+        if (!gInventory.getCategory(parent) && gInventory.getItem(parent))
+        {
+            parent = gInventory.getItem(parent)->getParentUUID();
+        }
+        panel->createInventoryPanelFolder(parent, data["name"].asString(),
+            [response](LLSD reply)
+            {
+                response->setResponse(reply);
+            });
+        return;
+    }
+    LLSD started = panel->invokeInventoryPanelAction(action_id, data);
+    response->setResponse(started);
+    if (started["result"].asString() != "completed")
+    {
+        return;
+    }
+    if (action_id.find("Rename") != std::string::npos && data["name"].isString())
+    {
+        wait_for_name(started["object_id"].asUUID(), data["name"].asString(), response);
+        return;
+    }
+    if (action_id.find("Delete") != std::string::npos)
+    {
+        uuid_vec_t bound;
+        for (LLSD::array_const_iterator it = started["selected"].beginArray(); it != started["selected"].endArray(); ++it)
+        {
+            bound.push_back(it->asUUID());
+        }
+        wait_for_gone(bound, panel, response);
+    }
+}
 
-    response["actions"] = actions;
-    response["object_id"] = bridge->getUUID();
+void LLInventoryListener::continueAction(LLSD const &data)
+{
+    auto response = std::make_shared<Response>(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(*response);
+    if (!panel)
+    {
+        return;
+    }
+    LLSD started = panel->continueInventoryPanelAction(data["continuation_id"].asUUID(), data);
+    response->setResponse(started);
+    if (started["result"].asString() != "completed")
+    {
+        return;
+    }
+    if (data["name"].isString() && started.has("object_id"))
+    {
+        wait_for_name(started["object_id"].asUUID(), data["name"].asString(), response);
+        return;
+    }
+    if (started.has("bound_ids"))
+    {
+        uuid_vec_t bound;
+        for (LLSD::array_const_iterator it = started["bound_ids"].beginArray(); it != started["bound_ids"].endArray(); ++it)
+        {
+            bound.push_back(it->asUUID());
+        }
+        wait_for_gone(bound, panel, response);
+    }
+}
+
+void LLInventoryListener::renameObject(LLSD const &data)
+{
+    auto response = std::make_shared<Response>(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(*response);
+    if (!panel || !data["name"].isString())
+    {
+        response->setResponse(llsd::map("result", "rejected"));
+        return;
+    }
+    const LLUUID object_id = data["object_id"].asUUID();
+    const std::string name = data["name"].asString();
+    LLSD started = panel->renameInventoryPanelObject(object_id, name);
+    if (started["result"].asString() == "rejected")
+    {
+        response->setResponse(started);
+        return;
+    }
+    response->setResponse(started);
+    wait_for_name(object_id, name, response);
+}
+
+void LLInventoryListener::createFolder(LLSD const &data)
+{
+    auto response = std::make_shared<Response>(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(*response);
+    if (!panel || !data["name"].isString())
+    {
+        response->setResponse(llsd::map("result", "rejected"));
+        return;
+    }
+    panel->createInventoryPanelFolder(data["parent_id"].asUUID(), data["name"].asString(),
+        [response](LLSD reply)
+        {
+            response->setResponse(reply);
+        });
+}
+
+void LLInventoryListener::moveObjects(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(response);
+    if (!panel)
+    {
+        return;
+    }
+    response.setResponse(panel->moveInventoryPanelSelection(data["folder_id"].asUUID()));
+}
+
+void LLInventoryListener::deleteSelection(LLSD const &data)
+{
+    auto response = std::make_shared<Response>(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(*response);
+    if (!panel)
+    {
+        return;
+    }
+    uuid_vec_t bound;
+    LLSD state = panel->getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+    for (LLSD::array_const_iterator it = state["selected"].beginArray(); it != state["selected"].endArray(); ++it)
+    {
+        bound.push_back(it->asUUID());
+    }
+    LLSD started = panel->deleteInventoryPanelSelection();
+    response->setResponse(started);
+    if (started["result"].asString() == "completed")
+    {
+        wait_for_gone(bound, panel, response);
+    }
+}
+
+void LLInventoryListener::openPanel(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    LLFloater* floater = LLFloaterReg::showInstance("inventory");
+    LLPanelMainInventory* panel = active_inventory_main_panel();
+    if (!floater || !panel)
+    {
+        response.setResponse(llsd::map("result", "rejected"));
+        return;
+    }
+    reply_panel_state(response, panel);
 }
 
 void LLInventoryListener::resolveLink(LLSD const &data)
@@ -400,15 +774,17 @@ void LLInventoryListener::resolveLink(LLSD const &data)
     LLUUID current_id(data["object_id"].asUUID());
     if (current_id.isNull())
     {
-        return response.error("object_id must be a valid UUID");
+        response.setResponse(llsd::map("result", "rejected"));
+        return;
     }
 
     LLSD chain = LLSD::emptyArray();
-    for (unsigned depth = 0; depth <= LLInventoryMCP::MAX_LINK_DEPTH; ++depth)
+    for (unsigned depth = 0; depth <= INVENTORY_MAX_LINK_DEPTH; ++depth)
     {
         LLViewerInventoryItem* item = gInventory.getItem(current_id);
         if (!item)
         {
+            response["result"] = "completed";
             response["status"] = "not_found";
             response["chain"] = chain;
             return;
@@ -416,13 +792,15 @@ void LLInventoryListener::resolveLink(LLSD const &data)
         chain.append(item->getUUID());
         if (!item->getIsLinkType())
         {
+            response["result"] = "completed";
             response["status"] = "resolved";
             response["target_id"] = item->getUUID();
             response["chain"] = chain;
             return;
         }
-        if (depth == LLInventoryMCP::MAX_LINK_DEPTH)
+        if (depth == INVENTORY_MAX_LINK_DEPTH)
         {
+            response["result"] = "completed";
             response["status"] = "link_depth_exceeded";
             response["chain"] = chain;
             return;
@@ -430,6 +808,7 @@ void LLInventoryListener::resolveLink(LLSD const &data)
         current_id = item->getLinkedUUID();
         if (current_id.isNull())
         {
+            response["result"] = "completed";
             response["status"] = "broken_link";
             response["chain"] = chain;
             return;
