@@ -72,8 +72,6 @@ namespace
     const U32 MAX_DESCENDANT_PAGE = 100;
     const U32 MAX_LINK_DEPTH = 8;
     const F64 UI_WAIT_SECONDS = 5.0;
-    const F64 DELETE_WAIT_SECONDS = 50.0;
-    const F64 DELETE_MENU_REOPEN_SECONDS = 1.0;
     const F64 NAME_WAIT_SECONDS = 15.0;
     const char* PASTE_PARTIAL_MESSAGE = "Paste complete but may be partial, inspect results to check outcome.";
     const char* INCOMPLETE_LIST_MESSAGE = "List may be incomplete, inspect load state.";
@@ -2671,153 +2669,101 @@ void LLInventoryListener::moveObjects(LLSD const &data)
 
 void LLInventoryListener::deleteSelection(LLSD const &data)
 {
-    ResponsePtr response = std::make_shared<Response>(LLSD(), data);
+    Response response(LLSD(), data);
     const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
-    struct DeleteJob
-    {
-        bool wrote = false;
-        bool answered = false;
-        uuid_vec_t sources;
-        std::set<LLUUID> before_notes;
-        std::string last_reason;
-        F64 menu_opened_at = 0.0;
-    };
-    auto job = std::make_shared<DeleteJob>();
-    wait_until(response, DELETE_WAIT_SECONDS, [arguments, job](Response& reply)
-    {
-        LLPanelMainInventory* panel = nullptr;
-        LLInventoryPanel* active = nullptr;
-        if (!require_default_list(reply, panel, active))
-        {
-            close_open_menu();
-            return true;
-        }
-        std::string reason;
-        if (!job->wrote)
-        {
-            job->sources = selected_ids(active);
-            if (job->sources.empty())
-            {
-                close_open_menu();
-                set_result(reply, "rejected", "no selection");
-                return true;
-            }
-            for (const LLUUID& id : job->sources)
-            {
-                if (!require_user_id(reply, id, "selection"))
-                {
-                    close_open_menu();
-                    return true;
-                }
-            }
-            if (!prepare_rows_for_menu(active, job->sources, false, reason))
-            {
-                if (waitable_row_reason(reason))
-                {
-                    job->last_reason = reason;
-                    return false;
-                }
-                close_open_menu();
-                set_result(reply, "rejected", reason);
-                return true;
-            }
-            if (!ensure_context_menu(panel, active, reason))
-            {
-                if (waitable_row_reason(reason))
-                {
-                    job->last_reason = reason;
-                    return false;
-                }
-                close_open_menu();
-                set_result(reply, reason == "selection changed" ? "stale" : "rejected", reason);
-                return true;
-            }
-            job->before_notes = visible_notification_ids();
-            if (job->menu_opened_at <= 0.0)
-            {
-                job->menu_opened_at = LLTimer::getElapsedSeconds();
-            }
-            if (!commit_named_action(panel, "Delete", reason))
-            {
-                if (reason != "menu item is disabled")
-                {
-                    close_open_menu();
-                    set_result(reply, "rejected", reason);
-                    return true;
-                }
-                job->last_reason = reason;
-                if (LLTimer::getElapsedSeconds() - job->menu_opened_at < DELETE_MENU_REOPEN_SECONDS)
-                {
-                    return false;
-                }
-                close_open_menu();
-                if (!ensure_context_menu(panel, active, reason))
-                {
-                    job->menu_opened_at = 0.0;
-                    if (waitable_row_reason(reason))
-                    {
-                        job->last_reason = reason;
-                        return false;
-                    }
-                    close_open_menu();
-                    set_result(reply, reason == "selection changed" ? "stale" : "rejected", reason);
-                    return true;
-                }
-                job->menu_opened_at = LLTimer::getElapsedSeconds();
-                job->before_notes = visible_notification_ids();
-                if (!commit_named_action(panel, "Delete", reason))
-                {
-                    if (reason == "menu item is disabled")
-                    {
-                        job->last_reason = reason;
-                        return false;
-                    }
-                    close_open_menu();
-                    set_result(reply, "rejected", reason);
-                    return true;
-                }
-            }
-            job->wrote = true;
-        }
-        LLNotificationPtr note = first_new_notification(job->before_notes);
-        if (note && !job->answered)
-        {
-            claim_continuation(note, "Delete", job->sources, LLUUID::null);
-            if (arguments.isDefined() && arguments.isMap() && arguments.size() > 0)
-            {
-                note->respond(notification_response_from_arguments(arguments, note));
-                leapReleasePrompt(note->id());
-                sContinuation = Continuation();
-                job->answered = true;
-            }
-            else
-            {
-                fill_awaiting(reply, note);
-                return true;
-            }
-        }
-        if (delete_finished(job->sources))
-        {
-            set_result(reply, "completed");
-            reply["selection"] = ids_as_llsd(selected_ids(active));
-            return true;
-        }
-        return false;
-    }, [job](Response& reply)
+    LLPanelMainInventory* panel = nullptr;
+    LLInventoryPanel* active = nullptr;
+    if (!require_default_list(response, panel, active))
     {
         close_open_menu();
-        if (job->wrote)
+        return;
+    }
+    const uuid_vec_t sources = selected_ids(active);
+    if (sources.empty())
+    {
+        close_open_menu();
+        set_result(response, "rejected", "no selection");
+        return;
+    }
+    for (const LLUUID& id : sources)
+    {
+        if (!require_user_id(response, id, "selection"))
         {
-            set_result(reply, "dispatched", "delete ran and the result is not yet visible");
-            reply["selection"] = ids_as_llsd(job->sources);
+            close_open_menu();
             return;
         }
-        set_result(reply, "rejected", "Delete was not committed");
-        if (!job->last_reason.empty())
+    }
+    std::string reason;
+    if (!prepare_rows_for_menu(active, sources, false, reason))
+    {
+        close_open_menu();
+        set_result(response, "rejected", reason);
+        return;
+    }
+    if (!ensure_context_menu(panel, active, reason))
+    {
+        close_open_menu();
+        set_result(response, reason == "selection changed" ? "stale" : "rejected", reason);
+        return;
+    }
+    std::set<LLUUID> before_notes = visible_notification_ids();
+    if (!commit_named_action(panel, "Delete", reason))
+    {
+        if (reason != "menu item is disabled")
         {
-            reply["wait_reason"] = job->last_reason;
+            close_open_menu();
+            set_result(response, "rejected", reason);
+            return;
         }
-    });
+        close_open_menu();
+        if (!open_context_menu_now(panel, active, reason))
+        {
+            close_open_menu();
+            set_result(response, reason == "selection changed" ? "stale" : "rejected", reason);
+            return;
+        }
+        before_notes = visible_notification_ids();
+        if (!commit_named_action(panel, "Delete", reason))
+        {
+            LLSD actions = LLSD::emptyArray();
+            collect_menu_actions(visible_menu(), actions);
+            const LLUUID menu_token = sMenu.token;
+            close_open_menu();
+            if (reason == "menu item is disabled")
+            {
+                set_result(response, "rejected", "Delete is disabled");
+                response["menu_token"] = menu_token;
+                response["actions"] = actions;
+                return;
+            }
+            set_result(response, "rejected", reason);
+            return;
+        }
+    }
+    LLNotificationPtr note = first_new_notification(before_notes);
+    if (note)
+    {
+        claim_continuation(note, "Delete", sources, LLUUID::null);
+        if (arguments.isDefined() && arguments.isMap() && arguments.size() > 0)
+        {
+            note->respond(notification_response_from_arguments(arguments, note));
+            leapReleasePrompt(note->id());
+            sContinuation = Continuation();
+        }
+        else
+        {
+            fill_awaiting(response, note);
+            return;
+        }
+    }
+    response["selection"] = ids_as_llsd(sources);
+    if (delete_finished(sources))
+    {
+        set_result(response, "completed");
+        response["selection"] = ids_as_llsd(selected_ids(active));
+        return;
+    }
+    set_result(response, "dispatched", "delete ran and the result is not yet visible");
 }
 
 static void run_clipboard_write(LLSD const& data, const char* action_id, bool cut)
