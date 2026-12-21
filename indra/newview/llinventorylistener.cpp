@@ -850,6 +850,8 @@ namespace
         return true;
     }
 
+    void open_ancestors(LLInventoryPanel* active, const LLUUID& id);
+
     bool apply_selection(LLInventoryPanel* panel, const uuid_vec_t& ids, bool replace)
     {
         LLFolderView* root = panel ? panel->getRootFolder() : nullptr;
@@ -865,6 +867,11 @@ namespace
         for (const LLUUID& id : ids)
         {
             LLFolderViewItem* item = panel->getItemByID(id);
+            if (!item || !item->getVisible())
+            {
+                open_ancestors(panel, id);
+                item = panel->getItemByID(id);
+            }
             if (!item || !item->getVisible())
             {
                 return false;
@@ -1312,6 +1319,23 @@ namespace
             return cat->getParentUUID();
         }
         return LLUUID::null;
+    }
+
+    void open_ancestors(LLInventoryPanel* active, const LLUUID& id)
+    {
+        std::vector<LLUUID> chain;
+        for (LLUUID parent = object_parent(id); parent.notNull() && chain.size() < 64; parent = object_parent(parent))
+        {
+            chain.push_back(parent);
+        }
+        for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+        {
+            LLFolderViewFolder* folder = active->getFolderByID(*it);
+            if (folder && !folder->isOpen())
+            {
+                folder->setOpen(true);
+            }
+        }
     }
 
     bool object_present(const LLUUID& id)
@@ -2472,6 +2496,7 @@ void LLInventoryListener::continueAction(LLSD const &data)
     const uuid_vec_t sources = sContinuation.object_ids;
     const LLUUID folder_id = sContinuation.folder_id;
     const std::set<LLUUID> before_children = sContinuation.before_children;
+    const std::string pending_name = sContinuation.arguments["name"].asString();
     const bool accepted = answer_accepts(answer, note);
     note->respond(answer);
     leapReleasePrompt(note->id());
@@ -2490,6 +2515,73 @@ void LLInventoryListener::continueAction(LLSD const &data)
         }
         set_result(*response, "completed_partial");
         (*response)["message"] = PASTE_PARTIAL_MESSAGE;
+        return;
+    }
+    if (stage == "Delete" && !accepted)
+    {
+        set_result(*response, "completed", "delete cancelled");
+        (*response)["selection"] = ids_as_llsd(sources);
+        return;
+    }
+    if (stage == "Cut" && !accepted)
+    {
+        set_result(*response, "completed", "cut cancelled");
+        return;
+    }
+    if (stage == "Rename" && !accepted)
+    {
+        set_result(*response, "completed", "rename cancelled");
+        return;
+    }
+    if (stage == "Rename")
+    {
+        const LLUUID object_id = sources.empty() ? LLUUID::null : sources.front();
+        auto finished = std::make_shared<bool>(false);
+        wait_until(response, NAME_WAIT_SECONDS, [object_id, pending_name, finished](Response& reply)
+        {
+            if (pending_name.empty())
+            {
+                set_result(reply, "rejected", "name is empty");
+                return true;
+            }
+            LLPanelMainInventory* live_panel = find_main_panel();
+            LLInventoryPanel* live = live_panel ? live_panel->getActivePanel() : nullptr;
+            LLFolderView* root = live ? live->getRootFolder() : nullptr;
+            if (!root || !renamer_visible(root) || view_uuid(root->getRenameItem()) != object_id)
+            {
+                return false;
+            }
+            if (!*finished)
+            {
+                root->setRenameText(pending_name);
+                if (root->getRenameText() != pending_name)
+                {
+                    set_result(reply, "rejected", "editor truncated the name");
+                    return true;
+                }
+                root->finishRenamingItem();
+                *finished = true;
+            }
+            reply["object_id"] = object_id;
+            reply["name"] = object_info(object_id)["name"];
+            if (reply["name"].asString() == pending_name)
+            {
+                set_result(reply, "completed");
+                return true;
+            }
+            return false;
+        }, [object_id, pending_name, finished](Response& reply)
+        {
+            reply["object_id"] = object_id;
+            reply["name"] = object_info(object_id)["name"];
+            if (reply["name"].asString() == pending_name)
+            {
+                set_result(reply, "completed");
+                return;
+            }
+            set_result(reply, *finished ? "dispatched" : "rejected",
+                       *finished ? "rename ran and the result is not yet visible" : "timeout");
+        });
         return;
     }
     if (stage != "Delete")
@@ -2624,7 +2716,8 @@ void LLInventoryListener::renameObject(LLSD const &data)
         bool finished = false;
     };
     auto job = std::make_shared<RenameJob>();
-    wait_until(response, NAME_WAIT_SECONDS, [object_id, name, job](Response& reply)
+    const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
+    wait_until(response, NAME_WAIT_SECONDS, [object_id, name, job, arguments](Response& reply)
     {
         std::string reason;
         if (!valid_rename(name, reason))
@@ -2698,13 +2791,32 @@ void LLInventoryListener::renameObject(LLSD const &data)
                     set_result(reply, "rejected", reason);
                     return true;
                 }
-                if (!ensure_context_menu(panel, active, reason) || !commit_named_action(panel, "Rename", reason))
+                if (!ensure_context_menu(panel, active, reason))
                 {
                     if (waitable_row_reason(reason))
                     {
                         return false;
                     }
                     set_result(reply, "rejected", reason);
+                    return true;
+                }
+                const std::set<LLUUID> before_notes = visible_notification_ids();
+                PromptExpect expect("inventory");
+                if (!commit_named_action(panel, "Rename", reason))
+                {
+                    if (waitable_row_reason(reason))
+                    {
+                        return false;
+                    }
+                    set_result(reply, "rejected", reason);
+                    return true;
+                }
+                if (maybe_answer_prompt(reply, before_notes, arguments, "Rename", ids, LLUUID::null))
+                {
+                    if (sContinuation.continuation_id.notNull())
+                    {
+                        sContinuation.arguments = LLSD().with("name", name);
+                    }
                     return true;
                 }
             }
@@ -2940,113 +3052,156 @@ void LLInventoryListener::createFolder(LLSD const &data)
 
 void LLInventoryListener::deleteSelection(LLSD const &data)
 {
-    Response response(LLSD(), data);
-    if (reject_open_continuation(response))
-    {
-        return;
-    }
+    ResponsePtr response = std::make_shared<Response>(LLSD(), data);
     const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
-    LLPanelMainInventory* panel = nullptr;
-    LLInventoryPanel* active = nullptr;
-    if (!require_default_list(response, panel, active))
+    auto committed = std::make_shared<bool>(false);
+    auto sources = std::make_shared<uuid_vec_t>();
+    wait_until(response, UI_WAIT_SECONDS, [arguments, committed, sources](Response& reply)
     {
-        close_open_menu();
-        return;
-    }
-    const uuid_vec_t sources = selected_ids(active);
-    if (sources.empty())
-    {
-        close_open_menu();
-        set_result(response, "rejected", "no selection");
-        return;
-    }
-    if (!require_user_selection(response, sources))
-    {
-        close_open_menu();
-        return;
-    }
-    std::string reason;
-    if (!prepare_rows_for_menu(active, sources, false, reason))
-    {
-        close_open_menu();
-        set_result(response, "rejected", reason);
-        return;
-    }
-    if (!ensure_context_menu(panel, active, reason))
-    {
-        close_open_menu();
-        set_result(response, reason == "selection changed" ? "stale" : "rejected", reason);
-        return;
-    }
-    std::set<LLUUID> before_notes = visible_notification_ids();
-    PromptExpect expect("inventory");
-    if (!commit_named_action(panel, "Delete", reason))
-    {
-        if (reason != "menu item is disabled")
+        if (*committed)
+        {
+            return true;
+        }
+        if (reject_open_continuation(reply))
+        {
+            return true;
+        }
+        LLPanelMainInventory* panel = nullptr;
+        LLInventoryPanel* active = nullptr;
+        if (!require_default_list(reply, panel, active))
         {
             close_open_menu();
-            set_result(response, "rejected", reason);
-            return;
+            return true;
         }
-        close_open_menu();
-        if (!open_context_menu_now(panel, active, reason))
+        if (sources->empty())
+        {
+            *sources = selected_ids(active);
+            if (sources->empty())
+            {
+                close_open_menu();
+                set_result(reply, "rejected", "no selection");
+                return true;
+            }
+            if (!require_user_selection(reply, *sources))
+            {
+                close_open_menu();
+                return true;
+            }
+        }
+        else if (selected_ids(active) != *sources)
         {
             close_open_menu();
-            set_result(response, reason == "selection changed" ? "stale" : "rejected", reason);
-            return;
+            set_result(reply, "stale", "selection changed");
+            return true;
         }
-        before_notes = visible_notification_ids();
+        std::string reason;
+        if (!prepare_rows_for_menu(active, *sources, false, reason))
+        {
+            if (waitable_row_reason(reason))
+            {
+                return false;
+            }
+            close_open_menu();
+            set_result(reply, "rejected", reason);
+            return true;
+        }
+        if (!ensure_context_menu(panel, active, reason))
+        {
+            if (waitable_row_reason(reason))
+            {
+                return false;
+            }
+            close_open_menu();
+            set_result(reply, reason == "selection changed" ? "stale" : "rejected", reason);
+            return true;
+        }
+        std::set<LLUUID> before_notes = visible_notification_ids();
+        PromptExpect expect("inventory");
         if (!commit_named_action(panel, "Delete", reason))
         {
-            LLSD actions = LLSD::emptyArray();
-            collect_menu_actions(bound_menu(), actions);
+            if (reason != "menu item is disabled")
+            {
+                close_open_menu();
+                set_result(reply, "rejected", reason);
+                return true;
+            }
             close_open_menu();
-            if (reason == "menu item is disabled")
+            if (!open_context_menu_now(panel, active, reason))
             {
-                set_result(response, "rejected", "Delete is disabled");
-                response["actions"] = actions;
-                return;
+                close_open_menu();
+                set_result(reply, reason == "selection changed" ? "stale" : "rejected", reason);
+                return true;
             }
-            set_result(response, "rejected", reason);
-            return;
-        }
-    }
-    LLNotificationPtr note = first_new_notification(before_notes);
-    if (note)
-    {
-        if (!claim_continuation(note, "Delete", sources, LLUUID::null))
-        {
-            set_result(response, "rejected", "inventory prompt is open");
-            response["continuation_id"] = sContinuation.continuation_id;
-            response["notification_uuid"] = sContinuation.notification_id;
-            return;
-        }
-        if (arguments.isDefined() && arguments.isMap() && arguments.size() > 0)
-        {
-            const LLSD answer = notification_response_from_arguments(arguments, note);
-            if (!answer_selects_button(answer, note))
+            before_notes = visible_notification_ids();
+            if (!commit_named_action(panel, "Delete", reason))
             {
-                fill_awaiting(response, note);
-                return;
+                LLSD actions = LLSD::emptyArray();
+                collect_menu_actions(bound_menu(), actions);
+                close_open_menu();
+                if (reason == "menu item is disabled")
+                {
+                    set_result(reply, "rejected", "Delete is disabled");
+                    reply["actions"] = actions;
+                    return true;
+                }
+                set_result(reply, "rejected", reason);
+                return true;
             }
-            note->respond(answer);
-            leapReleasePrompt(note->id());
-            sContinuation = Continuation();
         }
-        else
+        *committed = true;
+        LLNotificationPtr note = first_new_notification(before_notes);
+        if (note)
         {
-            fill_awaiting(response, note);
+            if (!claim_continuation(note, "Delete", *sources, LLUUID::null))
+            {
+                set_result(reply, "rejected", "inventory prompt is open");
+                reply["continuation_id"] = sContinuation.continuation_id;
+                reply["notification_uuid"] = sContinuation.notification_id;
+                return true;
+            }
+            if (arguments.isDefined() && arguments.isMap() && arguments.size() > 0)
+            {
+                const LLSD answer = notification_response_from_arguments(arguments, note);
+                if (!answer_selects_button(answer, note))
+                {
+                    fill_awaiting(reply, note);
+                    return true;
+                }
+                const bool accepted = answer_accepts(answer, note);
+                note->respond(answer);
+                leapReleasePrompt(note->id());
+                sContinuation = Continuation();
+                if (!accepted)
+                {
+                    set_result(reply, "completed", "delete cancelled");
+                    reply["selection"] = ids_as_llsd(*sources);
+                    return true;
+                }
+            }
+            else
+            {
+                fill_awaiting(reply, note);
+                return true;
+            }
+        }
+        reply["selection"] = ids_as_llsd(*sources);
+        if (delete_finished(*sources))
+        {
+            set_result(reply, "completed");
+            reply["selection"] = ids_as_llsd(selected_ids(active));
+            return true;
+        }
+        set_result(reply, "dispatched", "delete ran and the result is not yet visible");
+        return true;
+    }, [committed](Response& reply)
+    {
+        if (*committed)
+        {
+            set_result(reply, "dispatched", "delete ran and the result is not yet visible");
             return;
         }
-    }
-    response["selection"] = ids_as_llsd(sources);
-    if (delete_finished(sources))
-    {
-        set_result(response, "completed");
-        response["selection"] = ids_as_llsd(selected_ids(active));
-        return;
-    }
-    set_result(response, "dispatched", "delete ran and the result is not yet visible");
+        set_result(reply, "rejected", "timeout");
+    });
 }
 
 static void run_clipboard_write(LLSD const& data, const char* action_id, bool cut)
@@ -3054,7 +3209,8 @@ static void run_clipboard_write(LLSD const& data, const char* action_id, bool cu
     ResponsePtr response = std::make_shared<LLEventAPI::Response>(LLSD(), data);
     auto wrote = std::make_shared<bool>(false);
     auto bound = std::make_shared<uuid_vec_t>();
-    wait_until(response, UI_WAIT_SECONDS, [action_id, cut, wrote, bound](LLEventAPI::Response& reply)
+    const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
+    wait_until(response, UI_WAIT_SECONDS, [action_id, cut, wrote, bound, arguments](LLEventAPI::Response& reply)
     {
         if (*wrote)
         {
@@ -3101,6 +3257,8 @@ static void run_clipboard_write(LLSD const& data, const char* action_id, bool cu
             return true;
         }
         LLSD cut_actions = LLSD::emptyArray();
+        const std::set<LLUUID> before_notes = visible_notification_ids();
+        PromptExpect expect("inventory");
         const bool committed = cut
             ? commit_cut_with_one_reopen(panel, active, reason, cut_actions)
             : (ensure_context_menu(panel, active, reason) && commit_named_action(panel, action_id, reason));
@@ -3118,6 +3276,18 @@ static void run_clipboard_write(LLSD const& data, const char* action_id, bool cu
             return true;
         }
         *wrote = true;
+        if (cut && first_new_notification(before_notes))
+        {
+            if (maybe_answer_prompt(reply, before_notes, arguments, "Cut", sources, LLUUID::null))
+            {
+                return true;
+            }
+            if (!clipboard_holds(sources, true))
+            {
+                set_result(reply, "completed", "cut cancelled");
+                return true;
+            }
+        }
         if (!clipboard_holds(sources, cut))
         {
             set_result(reply, "rejected", cut ? "clipboard does not hold the cut selection"

@@ -564,14 +564,29 @@ bool LLFolderViewItem::changeSelection(LLFolderViewItem* selection, bool selecte
 {
     if (selection == this)
     {
-        if (mIsSelected)
+        // <FS>
+        // The folder view already updated the selection list from this flag.
+        // Honor the requested state. Callers pass the desired state.
+        // if (mIsSelected)
+        // {
+        //     deselectItem();
+        // }
+        // else
+        // {
+        //     selectItem();
+        // }
+        if (selected)
+        {
+            if (!mIsSelected)
+            {
+                selectItem();
+            }
+        }
+        else if (mIsSelected)
         {
             deselectItem();
         }
-        else
-        {
-            selectItem();
-        }
+        // </FS>
         return true;
     }
     return false;
