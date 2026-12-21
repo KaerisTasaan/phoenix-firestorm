@@ -95,6 +95,11 @@ namespace
         uuid_vec_t object_ids;
         LLUUID folder_id;
         LLSD arguments;
+        std::string tab;
+        S32 clipboard_generation = 0;
+        bool clipboard_cut = false;
+        bool bind_clipboard = false;
+        std::set<LLUUID> before_children;
     };
 
     MenuBind sMenu;
@@ -168,6 +173,8 @@ namespace
     {
         return panel ? panel->getChild<LLTabContainer>("inventory filter tabs") : nullptr;
     }
+
+    std::set<LLUUID> folder_child_ids(const LLUUID& folder_id);
 
     std::string active_tab_name(LLPanelMainInventory* panel)
     {
@@ -332,6 +339,30 @@ namespace
             response[button] = true;
         }
         return response;
+    }
+
+    bool answer_accepts(const LLSD& answer, LLNotificationPtr note)
+    {
+        if (!note || !note->getForm())
+        {
+            return true;
+        }
+        const LLSD form = note->getForm()->asLLSD();
+        const S32 count = form.size();
+        for (S32 i = 0; i < count; ++i)
+        {
+            const LLSD& element = form[i];
+            if (!element.has("name"))
+            {
+                continue;
+            }
+            const std::string name = element["name"].asString();
+            if (answer.has(name) && answer[name].asBoolean())
+            {
+                return element["default"].asBoolean() || i == 0;
+            }
+        }
+        return true;
     }
 
     bool require_user_id(LLEventAPI::Response& response, const LLUUID& id, const char* field)
@@ -1106,6 +1137,16 @@ namespace
         sContinuation.stage = stage;
         sContinuation.object_ids = ids;
         sContinuation.folder_id = folder_id;
+        LLPanelMainInventory* panel = find_main_panel();
+        sContinuation.tab = active_tab_name(panel);
+        sContinuation.bind_clipboard = (stage == "Paste" || stage == "Paste As Link"
+                                        || stage == "paste" || stage == "paste_link");
+        sContinuation.clipboard_generation = LLClipboard::instance().getGeneration();
+        sContinuation.clipboard_cut = LLClipboard::instance().isCutMode();
+        if (folder_id.notNull())
+        {
+            sContinuation.before_children = folder_child_ids(folder_id);
+        }
         leapClaimPrompt(note->id(), "inventory");
         return true;
     }
@@ -2279,7 +2320,16 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
         return;
     }
     const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
-    if (maybe_answer_prompt(response, before, arguments, action_id, selected_ids(panel->getActivePanel()), LLUUID::null))
+    LLUUID prompt_folder = LLUUID::null;
+    if (action_id == "Paste" || action_id == "Paste As Link")
+    {
+        const uuid_vec_t selection = selected_ids(panel->getActivePanel());
+        if (selection.size() == 1)
+        {
+            prompt_folder = selection.front();
+        }
+    }
+    if (maybe_answer_prompt(response, before, arguments, action_id, selected_ids(panel->getActivePanel()), prompt_folder))
     {
         return;
     }
@@ -2333,10 +2383,34 @@ void LLInventoryListener::continueAction(LLSD const &data)
     }
     LLPanelMainInventory* panel = find_main_panel();
     LLInventoryPanel* active = panel ? panel->getActivePanel() : nullptr;
-    if (!sContinuation.object_ids.empty() && active && selected_ids(active) != sContinuation.object_ids
-        && sContinuation.stage != "paste" && sContinuation.stage != "paste_link")
+    if (!panel || !panel->getVisible() || panel->isSingleFolderMode() || !active || !active->getRootFolder())
+    {
+        set_result(*response, "stale", "panel changed");
+        return;
+    }
+    if (active_tab_name(panel) != sContinuation.tab)
+    {
+        set_result(*response, "stale", "tab changed");
+        return;
+    }
+    if (sContinuation.folder_id.notNull()
+        && (is_library_id(sContinuation.folder_id) || !in_user_inventory(sContinuation.folder_id)))
+    {
+        set_result(*response, "stale", "folder changed");
+        return;
+    }
+    const bool paste_stage = sContinuation.stage == "Paste" || sContinuation.stage == "Paste As Link"
+        || sContinuation.stage == "paste" || sContinuation.stage == "paste_link";
+    if (!sContinuation.object_ids.empty() && selected_ids(active) != sContinuation.object_ids && !paste_stage)
     {
         set_result(*response, "stale", "selection changed");
+        return;
+    }
+    if (sContinuation.bind_clipboard
+        && (LLClipboard::instance().getGeneration() != sContinuation.clipboard_generation
+            || LLClipboard::instance().isCutMode() != sContinuation.clipboard_cut))
+    {
+        set_result(*response, "stale", "clipboard changed");
         return;
     }
     const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
@@ -2348,9 +2422,28 @@ void LLInventoryListener::continueAction(LLSD const &data)
     }
     const std::string stage = sContinuation.stage;
     const uuid_vec_t sources = sContinuation.object_ids;
+    const LLUUID folder_id = sContinuation.folder_id;
+    const std::set<LLUUID> before_children = sContinuation.before_children;
+    const bool accepted = answer_accepts(answer, note);
     note->respond(answer);
     leapReleasePrompt(note->id());
     sContinuation = Continuation();
+    if (paste_stage)
+    {
+        if (!accepted)
+        {
+            set_result(*response, "completed");
+            return;
+        }
+        if (folder_id.notNull())
+        {
+            fill_paste_observation(*response, folder_id, before_children);
+            return;
+        }
+        set_result(*response, "completed_partial");
+        (*response)["message"] = PASTE_PARTIAL_MESSAGE;
+        return;
+    }
     if (stage != "Delete")
     {
         set_result(*response, "completed");

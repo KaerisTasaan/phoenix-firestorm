@@ -67,6 +67,8 @@ Every new command reply carries `result`:
 
 An `awaiting_input` reply holds `continuation_id` and the notification UUID.
 
+`continueAction` binds the live notification, stage, default list panel, tab, relevant UUIDs, and clipboard generation and mode when the stage is paste. It rechecks those facts before the answer. A mismatch returns `stale` and keeps the continuation while the prompt stays open. After a paste answer that proceeds, the reply uses the same paste observation as a paste with no prompt.
+
 Paste uses this message: Paste complete but may be partial, inspect results to check outcome.
 
 A list or menu read while load is unfinished uses this message: List may be incomplete, inspect load state.
