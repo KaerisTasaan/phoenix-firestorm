@@ -339,7 +339,7 @@ bool LLNotificationsListener::Forwarder::handle(const LLSD& notification) const
     // Are we also being asked to auto-respond?
     if (mRespond)
     {
-        if (!leapPromptOwner(note->id()).empty())
+        if (!leapPromptOwner(note->id()).empty() || !leapExpectedOwner().empty())
         {
             return false;
         }

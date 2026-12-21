@@ -148,6 +148,7 @@ void LLAppViewerListener::userQuit(const LLSD& event)
         return;
     }
 
+    leapExpectPrompt("quit");
     app->userQuit();
     LLNotificationPtr prompt = find_confirm_quit();
     if (prompt)
@@ -160,9 +161,11 @@ void LLAppViewerListener::userQuit(const LLSD& event)
         response["notification_uuid"] = prompt->id();
         response["notification_name"] = prompt->getName();
         response["message"] = prompt->getMessage();
+        leapClearExpect();
         return;
     }
 
+    leapClearExpect();
     response["result"] = "completed";
     response["reason"] = "quit requested";
 }
@@ -212,7 +215,28 @@ void LLAppViewerListener::continueQuit(const LLSD& event)
             return;
         }
     }
-    prompt->respond(notification_response_from_arguments(arguments, prompt));
+    const LLSD answer = notification_response_from_arguments(arguments, prompt);
+    bool selected = false;
+    if (prompt->getForm())
+    {
+        const LLSD form = prompt->getForm()->asLLSD();
+        for (S32 i = 0; i < form.size(); ++i)
+        {
+            const LLSD& element = form[i];
+            if (element.has("name") && answer.has(element["name"].asString()) && answer[element["name"].asString()].asBoolean())
+            {
+                selected = true;
+                break;
+            }
+        }
+    }
+    if (!selected)
+    {
+        response["result"] = "rejected";
+        response["reason"] = "answer does not select a prompt button";
+        return;
+    }
+    prompt->respond(answer);
     leapReleasePrompt(prompt->id());
     sQuit = QuitContinuation();
     response["result"] = "completed";

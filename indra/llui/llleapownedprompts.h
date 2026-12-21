@@ -12,5 +12,8 @@
 void leapClaimPrompt(const LLUUID& notification_id, const std::string& owner);
 void leapReleasePrompt(const LLUUID& notification_id);
 std::string leapPromptOwner(const LLUUID& notification_id);
+void leapExpectPrompt(const std::string& owner);
+void leapClearExpect();
+std::string leapExpectedOwner();
 
 #endif

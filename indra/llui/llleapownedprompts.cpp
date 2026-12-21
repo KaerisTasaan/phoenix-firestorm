@@ -11,6 +11,7 @@
 namespace
 {
     std::map<LLUUID, std::string> sOwned;
+    std::string sExpected;
 }
 
 void leapClaimPrompt(const LLUUID& notification_id, const std::string& owner)
@@ -30,4 +31,19 @@ std::string leapPromptOwner(const LLUUID& notification_id)
 {
     auto it = sOwned.find(notification_id);
     return it == sOwned.end() ? std::string() : it->second;
+}
+
+void leapExpectPrompt(const std::string& owner)
+{
+    sExpected = owner;
+}
+
+void leapClearExpect()
+{
+    sExpected.clear();
+}
+
+std::string leapExpectedOwner()
+{
+    return sExpected;
 }

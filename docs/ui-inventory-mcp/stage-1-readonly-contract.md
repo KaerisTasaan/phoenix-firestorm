@@ -50,7 +50,7 @@ Scoped commands reject a Library UUID. Shipped reads stay unscoped.
 - Pump `LLStartUp`: `getStartupState`, `waitReady` with optional `timeout_seconds`
 - Pump `LLAppViewer`: `userQuit`, `continueQuit`. Shipped `requestQuit` and `forceQuit` stay. `continueQuit` rejects an out-of-range `option` and keeps the continuation.
 - Pump `LLAgent`: `applySessionDefaults`
-- Pump `LLNotifications`: `listChannelNotifications`, `respondWithReply`. `respond`, `respondWithReply`, and a `forward` listener with `respond` set refuse a prompt owned by inventory or quit. `respondWithReply` returns `stale` when the notification is not open.
+- Pump `LLNotifications`: `listChannelNotifications`, `respondWithReply`. `respond`, `respondWithReply`, and a `forward` listener with `respond` set refuse a prompt owned by inventory or quit. A `forward` listener with `respond` set also leaves a new prompt open while inventory or quit is claiming it. `respondWithReply` returns `stale` when the notification is not open.
 
 ## Reply result
 
@@ -67,7 +67,7 @@ Every new command reply carries `result`:
 
 An `awaiting_input` reply holds `continuation_id` and the notification UUID.
 
-`continueAction` binds the live notification, stage, default list panel, tab, relevant UUIDs, and clipboard generation and mode when the stage is paste. It rechecks those facts before the answer. A mismatch returns `stale` and keeps the continuation while the prompt stays open. After a paste answer that proceeds, the reply uses the same paste observation as a paste with no prompt.
+`continueAction` binds the live notification, stage, default list panel, tab, relevant UUIDs, and clipboard generation and mode when the stage is paste. It rechecks those facts before the answer. A mismatch returns `stale` and keeps the continuation while the prompt stays open. An answer that selects no prompt button returns `rejected` and keeps the continuation. After a paste answer that proceeds, the reply uses the same paste observation as a paste with no prompt.
 
 Paste uses this message: Paste complete but may be partial, inspect results to check outcome.
 

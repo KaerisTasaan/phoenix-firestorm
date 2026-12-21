@@ -341,11 +341,35 @@ namespace
         return response;
     }
 
+    bool answer_selects_button(const LLSD& answer, LLNotificationPtr note)
+    {
+        if (!note || !note->getForm())
+        {
+            return false;
+        }
+        const LLSD form = note->getForm()->asLLSD();
+        const S32 count = form.size();
+        for (S32 i = 0; i < count; ++i)
+        {
+            const LLSD& element = form[i];
+            if (!element.has("name"))
+            {
+                continue;
+            }
+            const std::string name = element["name"].asString();
+            if (answer.has(name) && answer[name].asBoolean())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool answer_accepts(const LLSD& answer, LLNotificationPtr note)
     {
         if (!note || !note->getForm())
         {
-            return true;
+            return false;
         }
         const LLSD form = note->getForm()->asLLSD();
         const S32 count = form.size();
@@ -362,8 +386,20 @@ namespace
                 return element["default"].asBoolean() || i == 0;
             }
         }
-        return true;
+        return false;
     }
+
+    struct PromptExpect
+    {
+        explicit PromptExpect(const char* owner)
+        {
+            leapExpectPrompt(owner);
+        }
+        ~PromptExpect()
+        {
+            leapClearExpect();
+        }
+    };
 
     bool require_user_id(LLEventAPI::Response& response, const LLUUID& id, const char* field)
     {
@@ -1182,7 +1218,13 @@ namespace
         }
         if (arguments.isDefined() && arguments.isMap() && arguments.size() > 0)
         {
-            note->respond(notification_response_from_arguments(arguments, note));
+            const LLSD answer = notification_response_from_arguments(arguments, note);
+            if (!answer_selects_button(answer, note))
+            {
+                fill_awaiting(response, note);
+                return true;
+            }
+            note->respond(answer);
             leapReleasePrompt(note->id());
             sContinuation = Continuation();
             return false;
@@ -2314,6 +2356,7 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
     }
     const std::set<LLUUID> before = visible_notification_ids();
     std::string reason;
+    PromptExpect expect("inventory");
     if (!commit_named_action(panel, action_id, reason))
     {
         set_result(response, "rejected", reason);
@@ -2418,6 +2461,11 @@ void LLInventoryListener::continueAction(LLSD const &data)
     if (!answer.isMap() || answer.size() == 0)
     {
         set_result(*response, "rejected", "answer is empty");
+        return;
+    }
+    if (!answer_selects_button(answer, note))
+    {
+        set_result(*response, "rejected", "answer does not select a prompt button");
         return;
     }
     const std::string stage = sContinuation.stage;
@@ -2534,6 +2582,7 @@ static void run_named_menu_write(LLSD const& data,
         const std::set<LLUUID> before_notes = visible_notification_ids();
         const std::set<LLUUID> before_children = select_id.notNull() ? folder_child_ids(select_id) : std::set<LLUUID>();
         const uuid_vec_t selection = selected_ids(active);
+        PromptExpect expect("inventory");
         if (!commit_named_action(panel, action_id, reason))
         {
             set_result(reply, "rejected", reason);
@@ -2930,6 +2979,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
         return;
     }
     std::set<LLUUID> before_notes = visible_notification_ids();
+    PromptExpect expect("inventory");
     if (!commit_named_action(panel, "Delete", reason))
     {
         if (reason != "menu item is disabled")
@@ -2973,7 +3023,13 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
         }
         if (arguments.isDefined() && arguments.isMap() && arguments.size() > 0)
         {
-            note->respond(notification_response_from_arguments(arguments, note));
+            const LLSD answer = notification_response_from_arguments(arguments, note);
+            if (!answer_selects_button(answer, note))
+            {
+                fill_awaiting(response, note);
+                return;
+            }
+            note->respond(answer);
             leapReleasePrompt(note->id());
             sContinuation = Continuation();
         }
