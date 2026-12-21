@@ -29,15 +29,17 @@
 
 #include "lleventapi.h"
 
+class FSPanelLogin;
 class LLPanelLogin;
 
 class LLPanelLoginListener: public LLEventAPI
 {
 public:
-    LLPanelLoginListener();
+    explicit LLPanelLoginListener(FSPanelLogin* instance);
     explicit LLPanelLoginListener(LLPanelLogin* instance);
 
 private:
+    void registerCommands();
     void commitLogin(const LLSD& data) const;
 };
 

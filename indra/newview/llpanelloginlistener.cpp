@@ -35,18 +35,16 @@
 
 namespace
 {
-    LLPanelLoginListener sPanelLoginListener;
-
     bool is_login_label(const std::string& label)
     {
         std::string lower = label;
         LLStringUtil::toLower(lower);
         return lower == "log in";
     }
+
 }
 
-LLPanelLoginListener::LLPanelLoginListener():
-    LLEventAPI("LLPanelLogin", "Access to the live login panel")
+void LLPanelLoginListener::registerCommands()
 {
     add("commitLogin",
         "Commit the live enabled Log In button while the viewer waits for login.",
@@ -54,10 +52,18 @@ LLPanelLoginListener::LLPanelLoginListener():
         llsd::map("reply", LLSD()));
 }
 
-LLPanelLoginListener::LLPanelLoginListener(LLPanelLogin* instance):
-    LLPanelLoginListener()
+LLPanelLoginListener::LLPanelLoginListener(FSPanelLogin* instance):
+    LLEventAPI("LLPanelLogin", "Access to the live login panel")
 {
     (void)instance;
+    registerCommands();
+}
+
+LLPanelLoginListener::LLPanelLoginListener(LLPanelLogin* instance):
+    LLEventAPI("LLPanelLogin", "Access to the live login panel")
+{
+    (void)instance;
+    registerCommands();
 }
 
 void LLPanelLoginListener::commitLogin(const LLSD& data) const
