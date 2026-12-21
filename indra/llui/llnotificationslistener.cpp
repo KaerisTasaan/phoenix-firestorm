@@ -168,7 +168,7 @@ void LLNotificationsListener::listChannelNotifications(const LLSD& params) const
 void LLNotificationsListener::respond(const LLSD& params) const
 {
     LLNotificationPtr notification(mNotifications.find(params["uuid"]));
-    if (notification)
+    if (notification && leapPromptOwner(notification->id()).empty())
     {
         notification->respond(params["response"]);
     }

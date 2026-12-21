@@ -94,8 +94,6 @@ namespace
         std::string stage;
         uuid_vec_t object_ids;
         LLUUID folder_id;
-        S32 clipboard_generation = 0;
-        bool clipboard_cut = false;
         LLSD arguments;
     };
 
@@ -370,6 +368,18 @@ namespace
             set_result(response, "rejected", "default list tree is unavailable");
             return false;
         }
+        return true;
+    }
+
+    bool reject_open_continuation(LLEventAPI::Response& response)
+    {
+        if (sContinuation.continuation_id.isNull())
+        {
+            return false;
+        }
+        set_result(response, "rejected", "inventory prompt is open");
+        response["continuation_id"] = sContinuation.continuation_id;
+        response["notification_uuid"] = sContinuation.notification_id;
         return true;
     }
 
@@ -772,7 +782,7 @@ namespace
             }
             else
             {
-                root->addToSelectionList(item);
+                root->changeSelection(item, true);
             }
         }
         root->scrollToShowSelection();
@@ -1057,16 +1067,19 @@ namespace
         return false;
     }
 
-    void claim_continuation(LLNotificationPtr note, const std::string& stage, const uuid_vec_t& ids, const LLUUID& folder_id)
+    bool claim_continuation(LLNotificationPtr note, const std::string& stage, const uuid_vec_t& ids, const LLUUID& folder_id)
     {
+        if (sContinuation.continuation_id.notNull())
+        {
+            return false;
+        }
         sContinuation.continuation_id.generate();
         sContinuation.notification_id = note->id();
         sContinuation.stage = stage;
         sContinuation.object_ids = ids;
         sContinuation.folder_id = folder_id;
-        sContinuation.clipboard_generation = LLClipboard::instance().getGeneration();
-        sContinuation.clipboard_cut = LLClipboard::instance().isCutMode();
         leapClaimPrompt(note->id(), "inventory");
+        return true;
     }
 
     void fill_awaiting(LLEventAPI::Response& response, LLNotificationPtr note)
@@ -1091,7 +1104,13 @@ namespace
         {
             return false;
         }
-        claim_continuation(note, stage, ids, folder_id);
+        if (!claim_continuation(note, stage, ids, folder_id))
+        {
+            set_result(response, "rejected", "inventory prompt is open");
+            response["continuation_id"] = sContinuation.continuation_id;
+            response["notification_uuid"] = sContinuation.notification_id;
+            return true;
+        }
         if (arguments.isDefined() && arguments.isMap() && arguments.size() > 0)
         {
             note->respond(notification_response_from_arguments(arguments, note));
@@ -1195,28 +1214,6 @@ namespace
         return trash_id.notNull() && (id == trash_id || gInventory.isObjectDescendentOf(id, trash_id));
     }
 
-    bool selection_rows_in_view(LLInventoryPanel* active)
-    {
-        LLFolderView* root = active ? active->getRootFolder() : nullptr;
-        if (!root)
-        {
-            return false;
-        }
-        const auto selected = root->getSelectedItems();
-        if (selected.empty())
-        {
-            return false;
-        }
-        for (LLFolderViewItem* item : selected)
-        {
-            if (!item_in_view(root, item))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
     bool prepare_rows_for_menu(LLInventoryPanel* active,
                                const uuid_vec_t& ids,
                                bool replace,
@@ -1242,10 +1239,19 @@ namespace
             return false;
         }
         root->scrollToShowSelection();
-        if (!selection_rows_in_view(active))
+        LLFolderViewItem* menu_row = root->getCurSelectedItem();
+        if (!menu_row || !menu_row->isSelected() || !item_in_view(root, menu_row))
         {
             reason = "row is not in view";
             return false;
+        }
+        for (LLFolderViewItem* item : root->getSelectedItems())
+        {
+            if (!item || !item->isSelected())
+            {
+                reason = "selection is not ready";
+                return false;
+            }
         }
         return true;
     }
@@ -1275,32 +1281,6 @@ namespace
             }
         }
         if (saw_new && gInventory.isCategoryComplete(folder_id))
-        {
-            set_result(reply, "completed");
-            return;
-        }
-        set_result(reply, "completed_partial");
-        reply["message"] = PASTE_PARTIAL_MESSAGE;
-    }
-
-    void fill_move_observation(LLEventAPI::Response& reply,
-                               const LLUUID& folder_id,
-                               const uuid_vec_t& sources)
-    {
-        reply["folder_id"] = folder_id;
-        reply["source_ids"] = ids_as_llsd(sources);
-        reply["clipboard"] = clipboard_state();
-        reply["load"] = folder_load_state(folder_id);
-        bool all_moved = !sources.empty();
-        for (const LLUUID& id : sources)
-        {
-            if (object_parent(id) != folder_id)
-            {
-                all_moved = false;
-                break;
-            }
-        }
-        if (all_moved && gInventory.isCategoryComplete(folder_id))
         {
             set_result(reply, "completed");
             return;
@@ -1505,8 +1485,6 @@ LLInventoryListener::LLInventoryListener()
         &LLInventoryListener::renameObject, llsd::map("object_id", LLSD(), "name", LLSD(), "reply", LLSD()));
     add("createFolder", "Create a folder.",
         &LLInventoryListener::createFolder, llsd::map("name", LLSD(), "reply", LLSD()));
-    add("moveObjects", "Move the current selection into one folder.",
-        &LLInventoryListener::moveObjects, llsd::map("folder_id", LLSD(), "reply", LLSD()));
     add("deleteSelection", "Delete the current selection.",
         &LLInventoryListener::deleteSelection, llsd::map("reply", LLSD()));
     add("copySelection", "Commit Copy on the current selection.",
@@ -1517,8 +1495,6 @@ LLInventoryListener::LLInventoryListener()
         &LLInventoryListener::pasteInto, llsd::map("folder_id", LLSD(), "reply", LLSD()));
     add("pasteLinkInto", "Commit Paste As Link into the destination folder.",
         &LLInventoryListener::pasteLinkInto, llsd::map("folder_id", LLSD(), "reply", LLSD()));
-    add("createLink", "Copy the source, then Paste As Link into the destination.",
-        &LLInventoryListener::createLink, llsd::map("object_id", LLSD(), "folder_id", LLSD(), "reply", LLSD()));
     add("protectFolder", "Commit Protect on a folder.",
         &LLInventoryListener::protectFolder, llsd::map("folder_id", LLSD(), "reply", LLSD()));
     add("unprotectFolder", "Commit Unprotect on a folder.",
@@ -1795,6 +1771,10 @@ void LLInventoryListener::getUserDirectDescendants(LLSD const &data)
 void LLInventoryListener::expandFolder(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
     LLPanelMainInventory* panel = nullptr;
     LLInventoryPanel* active = nullptr;
     if (!require_default_list(response, panel, active))
@@ -1821,6 +1801,10 @@ void LLInventoryListener::expandFolder(LLSD const &data)
 void LLInventoryListener::collapseFolder(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
     LLPanelMainInventory* panel = nullptr;
     LLInventoryPanel* active = nullptr;
     if (!require_default_list(response, panel, active))
@@ -1847,6 +1831,10 @@ void LLInventoryListener::collapseFolder(LLSD const &data)
 void LLInventoryListener::setFilter(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
     LLPanelMainInventory* panel = nullptr;
     LLInventoryPanel* active = nullptr;
     if (!require_default_list(response, panel, active))
@@ -1880,6 +1868,10 @@ void LLInventoryListener::setTab(LLSD const &data)
     auto showed = std::make_shared<bool>(false);
     wait_until(response, UI_WAIT_SECONDS, [requested, showed](Response& reply)
     {
+        if (reject_open_continuation(reply))
+        {
+            return true;
+        }
         LLPanelMainInventory* panel = nullptr;
         LLInventoryPanel* active = nullptr;
         if (!require_default_list(reply, panel, active))
@@ -1996,6 +1988,10 @@ void LLInventoryListener::getLoadState(LLSD const &data)
 void LLInventoryListener::setSort(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
     LLPanelMainInventory* panel = nullptr;
     LLInventoryPanel* active = nullptr;
     if (!require_default_list(response, panel, active))
@@ -2085,6 +2081,10 @@ static void run_selection(LLSD const& data, bool replace, bool remove)
     uuid_vec_t ids = LLSDParam<uuid_vec_t>(data["object_ids"]);
     wait_until(response, UI_WAIT_SECONDS, [ids, replace, remove](LLEventAPI::Response& reply)
     {
+        if (reject_open_continuation(reply))
+        {
+            return true;
+        }
         LLPanelMainInventory* panel = nullptr;
         LLInventoryPanel* active = nullptr;
         if (!require_default_list(reply, panel, active))
@@ -2145,6 +2145,10 @@ void LLInventoryListener::openMenu(LLSD const &data)
     LLStringUtil::toLower(kind);
     wait_until(response, UI_WAIT_SECONDS, [kind](Response& reply)
     {
+        if (reject_open_continuation(reply))
+        {
+            return true;
+        }
         LLPanelMainInventory* panel = nullptr;
         LLInventoryPanel* active = nullptr;
         if (!require_default_list(reply, panel, active))
@@ -2210,6 +2214,10 @@ void LLInventoryListener::getContextActions(LLSD const &data)
 void LLInventoryListener::invokeContextAction(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
     LLPanelMainInventory* panel = find_main_panel();
     const std::string token = data["menu_token"].asString();
     const std::string action_id = data["action_id"].asString();
@@ -2351,13 +2359,17 @@ static void run_named_menu_write(LLSD const& data,
         {
             return true;
         }
+        if (reject_open_continuation(reply))
+        {
+            return true;
+        }
         LLPanelMainInventory* panel = nullptr;
         LLInventoryPanel* active = nullptr;
         if (!require_default_list(reply, panel, active))
         {
             return true;
         }
-        if (select_id.notNull() && !require_user_id(reply, select_id, "object_id"))
+        if (!require_user_id(reply, select_id, "folder_id"))
         {
             return true;
         }
@@ -2437,6 +2449,10 @@ void LLInventoryListener::renameObject(LLSD const &data)
             set_result(reply, "rejected", reason);
             return true;
         }
+        if (reject_open_continuation(reply))
+        {
+            return true;
+        }
         LLPanelMainInventory* panel = nullptr;
         LLInventoryPanel* active = nullptr;
         if (!require_default_list(reply, panel, active))
@@ -2489,7 +2505,7 @@ void LLInventoryListener::renameObject(LLSD const &data)
             }
             job->rename_committed = true;
         }
-        if (!renamer_visible(root) || view_uuid(root->getRenameItem()) != object_id)
+        if (!job->finished && (!renamer_visible(root) || view_uuid(root->getRenameItem()) != object_id))
         {
             return false;
         }
@@ -2557,6 +2573,10 @@ void LLInventoryListener::createFolder(LLSD const &data)
         if (!valid_rename(name, reason))
         {
             set_result(reply, "rejected", reason);
+            return true;
+        }
+        if (reject_open_continuation(reply))
+        {
             return true;
         }
         LLPanelMainInventory* panel = nullptr;
@@ -2644,20 +2664,20 @@ void LLInventoryListener::createFolder(LLSD const &data)
             reply["next_step"] = "rename";
             return true;
         }
-        if (!renamer_visible(root) || view_uuid(root->getRenameItem()) != created)
-        {
-            root->startRenamingSelectedItem();
-            return false;
-        }
-        if (view_uuid(root->getRenameItem()) != created)
-        {
-            set_result(reply, "rejected", "rename editor is not bound to the new folder");
-            reply["editor_id"] = view_uuid(root->getRenameItem());
-            reply["folder_id"] = dest;
-            return true;
-        }
         if (!job->finished)
         {
+            if (!renamer_visible(root) || view_uuid(root->getRenameItem()) != created)
+            {
+                root->startRenamingSelectedItem();
+                return false;
+            }
+            if (view_uuid(root->getRenameItem()) != created)
+            {
+                set_result(reply, "rejected", "rename editor is not bound to the new folder");
+                reply["editor_id"] = view_uuid(root->getRenameItem());
+                reply["folder_id"] = dest;
+                return true;
+            }
             root->setRenameText(name);
             root->finishRenamingItem();
             job->finished = true;
@@ -2692,134 +2712,13 @@ void LLInventoryListener::createFolder(LLSD const &data)
     });
 }
 
-void LLInventoryListener::moveObjects(LLSD const &data)
-{
-    ResponsePtr response = std::make_shared<Response>(LLSD(), data);
-    const LLUUID folder_id(data["folder_id"].asUUID());
-    const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
-    struct MoveJob
-    {
-        bool cut = false;
-        bool pasted = false;
-        uuid_vec_t sources;
-    };
-    auto job = std::make_shared<MoveJob>();
-    wait_until(response, UI_WAIT_SECONDS, [folder_id, arguments, job](Response& reply)
-    {
-        LLPanelMainInventory* panel = nullptr;
-        LLInventoryPanel* active = nullptr;
-        if (!require_default_list(reply, panel, active))
-        {
-            return true;
-        }
-        if (!require_user_id(reply, folder_id, "folder_id"))
-        {
-            return true;
-        }
-        std::string reason;
-        if (!job->cut)
-        {
-            job->sources = selected_ids(active);
-            if (job->sources.empty())
-            {
-                set_result(reply, "rejected", "no selection");
-                return true;
-            }
-            for (const LLUUID& id : job->sources)
-            {
-                if (!require_user_id(reply, id, "selection"))
-                {
-                    return true;
-                }
-            }
-            if (!prepare_rows_for_menu(active, job->sources, false, reason))
-            {
-                if (waitable_row_reason(reason))
-                {
-                    return false;
-                }
-                set_result(reply, "rejected", reason);
-                return true;
-            }
-            LLSD cut_actions = LLSD::emptyArray();
-            if (!commit_cut_with_one_reopen(panel, active, reason, cut_actions))
-            {
-                if (waitable_row_reason(reason))
-                {
-                    return false;
-                }
-                set_result(reply, reason == "selection changed" ? "stale" : "rejected", reason);
-                if (reason == "Cut is disabled")
-                {
-                    reply["actions"] = cut_actions;
-                }
-                return true;
-            }
-            job->cut = true;
-            if (!clipboard_holds(job->sources, true))
-            {
-                set_result(reply, "rejected", "clipboard does not hold the cut selection");
-                return true;
-            }
-        }
-        if (!job->pasted)
-        {
-            uuid_vec_t dest{ folder_id };
-            if (!prepare_rows_for_menu(active, dest, true, reason))
-            {
-                if (waitable_row_reason(reason))
-                {
-                    return false;
-                }
-                set_result(reply, "dispatched", reason);
-                reply["folder_id"] = folder_id;
-                reply["source_ids"] = ids_as_llsd(job->sources);
-                reply["clipboard"] = clipboard_state();
-                return true;
-            }
-            const std::set<LLUUID> before = visible_notification_ids();
-            if (!ensure_context_menu(panel, active, reason) || !commit_named_action(panel, "Paste", reason))
-            {
-                if (waitable_row_reason(reason))
-                {
-                    return false;
-                }
-                set_result(reply, "dispatched", reason);
-                reply["folder_id"] = folder_id;
-                reply["source_ids"] = ids_as_llsd(job->sources);
-                reply["clipboard"] = clipboard_state();
-                return true;
-            }
-            job->pasted = true;
-            if (maybe_answer_prompt(reply, before, arguments, "paste", dest, folder_id))
-            {
-                return true;
-            }
-        }
-        fill_move_observation(reply, folder_id, job->sources);
-        return true;
-    }, [job, folder_id](Response& reply)
-    {
-        if (job->pasted)
-        {
-            fill_move_observation(reply, folder_id, job->sources);
-            return;
-        }
-        if (job->cut)
-        {
-            set_result(reply, "dispatched", "cut ran and paste is not yet visible");
-            reply["folder_id"] = folder_id;
-            reply["source_ids"] = ids_as_llsd(job->sources);
-            reply["clipboard"] = clipboard_state();
-            return;
-        }
-        set_result(reply, "rejected", "timeout");
-    });
-}
-
 void LLInventoryListener::deleteSelection(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
     const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
     LLPanelMainInventory* panel = nullptr;
     LLInventoryPanel* active = nullptr;
@@ -2891,7 +2790,13 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
     LLNotificationPtr note = first_new_notification(before_notes);
     if (note)
     {
-        claim_continuation(note, "Delete", sources, LLUUID::null);
+        if (!claim_continuation(note, "Delete", sources, LLUUID::null))
+        {
+            set_result(response, "rejected", "inventory prompt is open");
+            response["continuation_id"] = sContinuation.continuation_id;
+            response["notification_uuid"] = sContinuation.notification_id;
+            return;
+        }
         if (arguments.isDefined() && arguments.isMap() && arguments.size() > 0)
         {
             note->respond(notification_response_from_arguments(arguments, note));
@@ -2921,6 +2826,10 @@ static void run_clipboard_write(LLSD const& data, const char* action_id, bool cu
     wait_until(response, UI_WAIT_SECONDS, [action_id, cut, wrote](LLEventAPI::Response& reply)
     {
         if (*wrote)
+        {
+            return true;
+        }
+        if (reject_open_continuation(reply))
         {
             return true;
         }
@@ -3006,118 +2915,6 @@ void LLInventoryListener::pasteLinkInto(LLSD const &data)
     const LLUUID folder_id(data["folder_id"].asUUID());
     const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
     run_named_menu_write(data, "Paste As Link", folder_id, arguments, true);
-}
-
-void LLInventoryListener::createLink(LLSD const &data)
-{
-    ResponsePtr response = std::make_shared<Response>(LLSD(), data);
-    const LLUUID object_id(data["object_id"].asUUID());
-    const LLUUID folder_id(data["folder_id"].asUUID());
-    const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
-    struct LinkJob
-    {
-        bool copied = false;
-        bool pasted = false;
-        std::set<LLUUID> before_children;
-    };
-    auto job = std::make_shared<LinkJob>();
-    wait_until(response, UI_WAIT_SECONDS, [object_id, folder_id, arguments, job](Response& reply)
-    {
-        LLPanelMainInventory* panel = nullptr;
-        LLInventoryPanel* active = nullptr;
-        if (!require_default_list(reply, panel, active))
-        {
-            return true;
-        }
-        if (!require_user_id(reply, object_id, "object_id") || !require_user_id(reply, folder_id, "folder_id"))
-        {
-            return true;
-        }
-        std::string reason;
-        if (!job->copied)
-        {
-            uuid_vec_t source{ object_id };
-            if (!prepare_rows_for_menu(active, source, true, reason))
-            {
-                if (waitable_row_reason(reason))
-                {
-                    return false;
-                }
-                set_result(reply, "rejected", reason);
-                return true;
-            }
-            if (!ensure_context_menu(panel, active, reason) || !commit_named_action(panel, "Copy", reason))
-            {
-                if (waitable_row_reason(reason))
-                {
-                    return false;
-                }
-                set_result(reply, "rejected", reason);
-                return true;
-            }
-            job->copied = true;
-            if (!clipboard_holds(source, false))
-            {
-                set_result(reply, "rejected", "clipboard does not hold the copied source");
-                return true;
-            }
-        }
-        if (!job->pasted)
-        {
-            uuid_vec_t dest{ folder_id };
-            if (!prepare_rows_for_menu(active, dest, true, reason))
-            {
-                if (waitable_row_reason(reason))
-                {
-                    return false;
-                }
-                set_result(reply, "dispatched", reason);
-                reply["object_id"] = object_id;
-                reply["folder_id"] = folder_id;
-                reply["clipboard"] = clipboard_state();
-                return true;
-            }
-            job->before_children = folder_child_ids(folder_id);
-            const std::set<LLUUID> before = visible_notification_ids();
-            if (!ensure_context_menu(panel, active, reason) || !commit_named_action(panel, "Paste As Link", reason))
-            {
-                if (waitable_row_reason(reason))
-                {
-                    return false;
-                }
-                set_result(reply, "dispatched", reason);
-                reply["object_id"] = object_id;
-                reply["folder_id"] = folder_id;
-                reply["clipboard"] = clipboard_state();
-                return true;
-            }
-            job->pasted = true;
-            if (maybe_answer_prompt(reply, before, arguments, "paste_link", dest, folder_id))
-            {
-                return true;
-            }
-        }
-        fill_paste_observation(reply, folder_id, job->before_children);
-        reply["object_id"] = object_id;
-        return true;
-    }, [job, object_id, folder_id](Response& reply)
-    {
-        reply["object_id"] = object_id;
-        reply["folder_id"] = folder_id;
-        reply["clipboard"] = clipboard_state();
-        if (job->pasted)
-        {
-            fill_paste_observation(reply, folder_id, job->before_children);
-            reply["object_id"] = object_id;
-            return;
-        }
-        if (job->copied)
-        {
-            set_result(reply, "dispatched", "copy ran and paste is not yet visible");
-            return;
-        }
-        set_result(reply, "rejected", "timeout");
-    });
 }
 
 void LLInventoryListener::protectFolder(LLSD const &data)

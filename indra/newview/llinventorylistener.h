@@ -63,13 +63,11 @@ private:
     void continueAction(LLSD const &data);
     void renameObject(LLSD const &data);
     void createFolder(LLSD const &data);
-    void moveObjects(LLSD const &data);
     void deleteSelection(LLSD const &data);
     void copySelection(LLSD const &data);
     void cutSelection(LLSD const &data);
     void pasteInto(LLSD const &data);
     void pasteLinkInto(LLSD const &data);
-    void createLink(LLSD const &data);
     void protectFolder(LLSD const &data);
     void unprotectFolder(LLSD const &data);
     void getPermissions(LLSD const &data);

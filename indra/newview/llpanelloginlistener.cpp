@@ -33,17 +33,6 @@
 #include "llviewerwindow.h"
 #include "llview.h"
 
-namespace
-{
-    bool is_login_label(const std::string& label)
-    {
-        std::string lower = label;
-        LLStringUtil::toLower(lower);
-        return lower == "log in";
-    }
-
-}
-
 void LLPanelLoginListener::registerCommands()
 {
     add("commitLogin",
@@ -101,15 +90,8 @@ void LLPanelLoginListener::commitLogin(const LLSD& data) const
         return;
     }
 
-    const std::string label = button->getLabelUnselected();
-    response["label"] = label;
+    response["label"] = button->getLabelUnselected();
     response["enabled"] = button->getEnabled();
-    if (!is_login_label(label))
-    {
-        response["result"] = "rejected";
-        response["reason"] = "login validation failed";
-        return;
-    }
     if (!button->getEnabled())
     {
         response["result"] = "rejected";

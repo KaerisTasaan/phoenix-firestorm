@@ -35,11 +35,9 @@ Pump `LLInventory`:
 - `continueAction` with `continuation_id`, optional `arguments`
 - `renameObject` with `object_id`, `name`, optional `arguments`
 - `createFolder` with `name`, optional `folder_id`, optional `arguments`
-- `moveObjects` with `folder_id`, optional `arguments`
 - `deleteSelection` with optional `arguments`
 - `copySelection`, `cutSelection`
 - `pasteInto`, `pasteLinkInto` with `folder_id`
-- `createLink` with `object_id`, `folder_id`
 - `protectFolder`, `unprotectFolder` with `folder_id`
 - `getPermissions` with `object_id`
 - `resolveLink` with `object_id`
@@ -52,7 +50,7 @@ Scoped commands reject a Library UUID. Shipped reads stay unscoped.
 - Pump `LLStartUp`: `getStartupState`, `waitReady` with optional `timeout_seconds`
 - Pump `LLAppViewer`: `userQuit`, `continueQuit`. Shipped `requestQuit` and `forceQuit` stay.
 - Pump `LLAgent`: `applySessionDefaults`
-- Pump `LLNotifications`: `listChannelNotifications`, `respondWithReply`. `respondWithReply` refuses a prompt owned by inventory or quit.
+- Pump `LLNotifications`: `listChannelNotifications`, `respondWithReply`. `respond` and `respondWithReply` refuse a prompt owned by inventory or quit.
 
 ## Reply result
 
