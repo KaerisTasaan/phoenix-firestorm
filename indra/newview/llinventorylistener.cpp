@@ -2727,12 +2727,10 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
         {
             LLSD actions = LLSD::emptyArray();
             collect_menu_actions(visible_menu(), actions);
-            const LLUUID menu_token = sMenu.token;
             close_open_menu();
             if (reason == "menu item is disabled")
             {
                 set_result(response, "rejected", "Delete is disabled");
-                response["menu_token"] = menu_token;
                 response["actions"] = actions;
                 return;
             }
