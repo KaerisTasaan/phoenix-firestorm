@@ -2678,6 +2678,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
         bool answered = false;
         uuid_vec_t sources;
         std::set<LLUUID> before_notes;
+        std::string last_reason;
     };
     auto job = std::make_shared<DeleteJob>();
     wait_until(response, DELETE_WAIT_SECONDS, [arguments, job](Response& reply)
@@ -2686,6 +2687,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
         LLInventoryPanel* active = nullptr;
         if (!require_default_list(reply, panel, active))
         {
+            close_open_menu();
             return true;
         }
         std::string reason;
@@ -2694,6 +2696,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
             job->sources = selected_ids(active);
             if (job->sources.empty())
             {
+                close_open_menu();
                 set_result(reply, "rejected", "no selection");
                 return true;
             }
@@ -2701,6 +2704,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
             {
                 if (!require_user_id(reply, id, "selection"))
                 {
+                    close_open_menu();
                     return true;
                 }
             }
@@ -2708,8 +2712,10 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
             {
                 if (waitable_row_reason(reason))
                 {
+                    job->last_reason = reason;
                     return false;
                 }
+                close_open_menu();
                 set_result(reply, "rejected", reason);
                 return true;
             }
@@ -2717,6 +2723,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
             {
                 if (waitable_row_reason(reason))
                 {
+                    job->last_reason = reason;
                     return false;
                 }
                 close_open_menu();
@@ -2726,11 +2733,12 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
             job->before_notes = visible_notification_ids();
             if (!commit_named_action(panel, "Delete", reason))
             {
-                close_open_menu();
                 if (reason == "menu item is disabled")
                 {
+                    job->last_reason = reason;
                     return false;
                 }
+                close_open_menu();
                 set_result(reply, "rejected", reason);
                 return true;
             }
@@ -2770,6 +2778,10 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
             return;
         }
         set_result(reply, "rejected", "Delete was not committed");
+        if (!job->last_reason.empty())
+        {
+            reply["wait_reason"] = job->last_reason;
+        }
     });
 }
 
