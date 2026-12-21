@@ -3807,7 +3807,7 @@ LLSD LLPanelMainInventory::getInventoryPanelState(unsigned max_rows) const
     LLSD state;
     state["result"] = isInventoryPanelAvailable() ? "completed" : "rejected";
     state["panel_state_version"] = LLSD::Integer(mInventoryPanelStateVersion);
-    state["view_mode"] = isListViewMode() ? "list" : (isGalleryViewMode() ? "gallery" : "combination");
+    state["single_folder_mode"] = mSingleFolderMode;
     state["filter"] = mFilterText;
     if (mFilterTabs && mFilterTabs->getCurrentPanel())
     {
@@ -3815,6 +3815,7 @@ LLSD LLPanelMainInventory::getInventoryPanelState(unsigned max_rows) const
     }
     if (mSingleFolderMode)
     {
+        state["view_mode"] = isListViewMode() ? "list" : (isGalleryViewMode() ? "gallery" : "combination");
         state["single_folder_root"] = const_cast<LLPanelMainInventory*>(this)->getCurrentSFVRoot();
     }
     if (isCombinationViewMode())
@@ -4112,6 +4113,83 @@ void LLPanelMainInventory::setInventoryPanelSort(const LLSD& desired)
     mActivePanel->setSortOrder(sort_order_mask);
     gSavedSettings.setU32(mActivePanel->mSortOrderSetting, sort_order_mask);
     ++mInventoryPanelStateVersion;
+}
+
+bool LLPanelMainInventory::enterInventoryPanelSingleFolder(const LLUUID& folder_id)
+{
+    if (mSingleFolderMode)
+    {
+        if (folder_id.isNull())
+        {
+            return true;
+        }
+        if (!gInventory.getCategory(folder_id))
+        {
+            return false;
+        }
+        setSingleFolderViewRoot(folder_id, true);
+        ++mInventoryPanelStateVersion;
+        return true;
+    }
+
+    LLUUID new_root_folder;
+    if (folder_id.notNull())
+    {
+        if (!gInventory.getCategory(folder_id))
+        {
+            return false;
+        }
+        new_root_folder = folder_id;
+    }
+    else if (getActivePanel() && getActivePanel()->getRootFolder())
+    {
+        LLFolderView* root = getActivePanel()->getRootFolder();
+        std::set<LLFolderViewItem*> selection_set = root->getSelectionList();
+        if (selection_set.size() == 1)
+        {
+            LLFolderViewItem* current_item = *selection_set.begin();
+            if (current_item)
+            {
+                const LLUUID& id = static_cast<LLFolderViewModelItemInventory*>(current_item->getViewModelItem())->getUUID();
+                if (gInventory.getCategory(id) != NULL)
+                {
+                    new_root_folder = id;
+                }
+                else
+                {
+                    const LLViewerInventoryItem* selected_item = gInventory.getItem(id);
+                    if (selected_item && selected_item->getParentUUID().notNull())
+                    {
+                        new_root_folder = selected_item->getParentUUID();
+                    }
+                }
+            }
+        }
+    }
+
+    mCombinationInventoryPanel->initFolderRoot(new_root_folder);
+    toggleViewMode();
+    if (mSingleFolderMode && new_root_folder.notNull())
+    {
+        setSingleFolderViewRoot(new_root_folder, true);
+    }
+    ++mInventoryPanelStateVersion;
+    return mSingleFolderMode;
+}
+
+bool LLPanelMainInventory::leaveInventoryPanelSingleFolder()
+{
+    if (!mSingleFolderMode)
+    {
+        return true;
+    }
+    toggleViewMode();
+    if (mSingleFolderMode)
+    {
+        return false;
+    }
+    ++mInventoryPanelStateVersion;
+    return true;
 }
 
 bool LLPanelMainInventory::setInventoryPanelViewMode(const std::string& view_mode)

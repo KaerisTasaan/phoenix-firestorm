@@ -111,6 +111,14 @@ LLInventoryListener::LLInventoryListener()
         "Set the active inventory panel view mode.",
         &LLInventoryListener::setViewMode,
         llsd::map("view_mode", LLSD(), "reply", LLSD()));
+    add("enterSingleFolder",
+        "Enter single-folder view on the default inventory panel.",
+        &LLInventoryListener::enterSingleFolder,
+        llsd::map("reply", LLSD()));
+    add("leaveSingleFolder",
+        "Leave single-folder view on the default inventory panel.",
+        &LLInventoryListener::leaveSingleFolder,
+        llsd::map("reply", LLSD()));
     add("selectObjects",
         "Replace the selection in the owning inventory surface.",
         &LLInventoryListener::selectObjects,
@@ -578,6 +586,35 @@ void LLInventoryListener::setViewMode(LLSD const &data)
     LLPanelMainInventory* panel = require_inventory_panel(response);
     if (!panel || !data["view_mode"].isString() ||
         !panel->setInventoryPanelViewMode(data["view_mode"].asString()))
+    {
+        response.setResponse(llsd::map("result", "rejected"));
+        return;
+    }
+    reply_panel_state(response, panel);
+}
+
+void LLInventoryListener::enterSingleFolder(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(response);
+    LLUUID folder_id;
+    if (data.has("folder_id"))
+    {
+        folder_id = data["folder_id"].asUUID();
+    }
+    if (!panel || !panel->enterInventoryPanelSingleFolder(folder_id))
+    {
+        response.setResponse(llsd::map("result", "rejected"));
+        return;
+    }
+    reply_panel_state(response, panel);
+}
+
+void LLInventoryListener::leaveSingleFolder(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(response);
+    if (!panel || !panel->leaveInventoryPanelSingleFolder())
     {
         response.setResponse(llsd::map("result", "rejected"));
         return;

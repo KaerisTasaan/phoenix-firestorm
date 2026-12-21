@@ -48,6 +48,8 @@ private:
     void setFilter(LLSD const &data);
     void setSort(LLSD const &data);
     void setViewMode(LLSD const &data);
+    void enterSingleFolder(LLSD const &data);
+    void leaveSingleFolder(LLSD const &data);
     void selectObjects(LLSD const &data);
     void addToSelection(LLSD const &data);
     void removeFromSelection(LLSD const &data);

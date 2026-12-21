@@ -165,6 +165,8 @@ public:
     void setInventoryPanelFilter(const std::string& filter);
     bool isInventoryPanelFilterSettled() const;
     void setInventoryPanelSort(const LLSD& desired);
+    bool enterInventoryPanelSingleFolder(const LLUUID& folder_id);
+    bool leaveInventoryPanelSingleFolder();
     bool setInventoryPanelViewMode(const std::string& view_mode);
     LLSD getInventoryPanelContextActions();
     LLSD invokeInventoryPanelAction(const std::string& action_id, const LLSD& args);
