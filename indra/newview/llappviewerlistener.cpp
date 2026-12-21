@@ -120,9 +120,9 @@ LLAppViewerListener::LLAppViewerListener(const LLAppViewerGetter& getter):
         &LLAppViewerListener::userQuit,
         llsd::map("reply", LLSD()));
     add("continueQuit",
-        "Answer ConfirmQuit. Optional arguments hold the prompt answer.",
+        "Answer the bound ConfirmQuit. Requires continuation_id. Optional arguments hold the prompt answer.",
         &LLAppViewerListener::continueQuit,
-        llsd::map("reply", LLSD()));
+        llsd::map("continuation_id", LLSD(), "reply", LLSD()));
 }
 
 void LLAppViewerListener::requestQuit(const LLSD& event)
@@ -170,28 +170,28 @@ void LLAppViewerListener::userQuit(const LLSD& event)
 void LLAppViewerListener::continueQuit(const LLSD& event)
 {
     Response response(LLSD(), event);
-    LLNotificationPtr prompt = find_confirm_quit();
-    if (!prompt)
+    if (!event.has("continuation_id"))
     {
         response["result"] = "stale";
-        response["reason"] = "ConfirmQuit is not open";
+        response["reason"] = "continuation_id is missing";
         return;
     }
 
-    if (event.has("continuation_id"))
-    {
-        const LLUUID continuation_id(event["continuation_id"].asUUID());
-        if (sQuit.continuation_id.notNull() && continuation_id != sQuit.continuation_id)
-        {
-            response["result"] = "stale";
-            response["reason"] = "continuation does not match";
-            return;
-        }
-    }
-    if (sQuit.notification_id.notNull() && prompt->id() != sQuit.notification_id)
+    const LLUUID continuation_id(event["continuation_id"].asUUID());
+    if (sQuit.continuation_id.isNull() || continuation_id != sQuit.continuation_id)
     {
         response["result"] = "stale";
-        response["reason"] = "quit prompt changed";
+        response["reason"] = "continuation does not match";
+        return;
+    }
+
+    LLNotificationPtr prompt = find_confirm_quit();
+    if (!prompt || prompt->id() != sQuit.notification_id)
+    {
+        leapReleasePrompt(sQuit.notification_id);
+        sQuit = QuitContinuation();
+        response["result"] = "stale";
+        response["reason"] = "ConfirmQuit is not the bound prompt";
         return;
     }
 

@@ -54,6 +54,12 @@ LLPanelLoginListener::LLPanelLoginListener():
         llsd::map("reply", LLSD()));
 }
 
+LLPanelLoginListener::LLPanelLoginListener(LLPanelLogin* instance):
+    LLPanelLoginListener()
+{
+    (void)instance;
+}
+
 void LLPanelLoginListener::commitLogin(const LLSD& data) const
 {
     Response response(LLSD(), data);
