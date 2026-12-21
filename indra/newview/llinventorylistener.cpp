@@ -73,6 +73,7 @@ namespace
     const U32 MAX_LINK_DEPTH = 8;
     const F64 UI_WAIT_SECONDS = 5.0;
     const F64 DELETE_WAIT_SECONDS = 50.0;
+    const F64 DELETE_MENU_REOPEN_SECONDS = 1.0;
     const F64 NAME_WAIT_SECONDS = 15.0;
     const char* PASTE_PARTIAL_MESSAGE = "Paste complete but may be partial, inspect results to check outcome.";
     const char* INCOMPLETE_LIST_MESSAGE = "List may be incomplete, inspect load state.";
@@ -2679,6 +2680,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
         uuid_vec_t sources;
         std::set<LLUUID> before_notes;
         std::string last_reason;
+        F64 menu_opened_at = 0.0;
     };
     auto job = std::make_shared<DeleteJob>();
     wait_until(response, DELETE_WAIT_SECONDS, [arguments, job](Response& reply)
@@ -2731,16 +2733,49 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
                 return true;
             }
             job->before_notes = visible_notification_ids();
+            if (job->menu_opened_at <= 0.0)
+            {
+                job->menu_opened_at = LLTimer::getElapsedSeconds();
+            }
             if (!commit_named_action(panel, "Delete", reason))
             {
-                if (reason == "menu item is disabled")
+                if (reason != "menu item is disabled")
                 {
-                    job->last_reason = reason;
+                    close_open_menu();
+                    set_result(reply, "rejected", reason);
+                    return true;
+                }
+                job->last_reason = reason;
+                if (LLTimer::getElapsedSeconds() - job->menu_opened_at < DELETE_MENU_REOPEN_SECONDS)
+                {
                     return false;
                 }
                 close_open_menu();
-                set_result(reply, "rejected", reason);
-                return true;
+                if (!ensure_context_menu(panel, active, reason))
+                {
+                    job->menu_opened_at = 0.0;
+                    if (waitable_row_reason(reason))
+                    {
+                        job->last_reason = reason;
+                        return false;
+                    }
+                    close_open_menu();
+                    set_result(reply, reason == "selection changed" ? "stale" : "rejected", reason);
+                    return true;
+                }
+                job->menu_opened_at = LLTimer::getElapsedSeconds();
+                job->before_notes = visible_notification_ids();
+                if (!commit_named_action(panel, "Delete", reason))
+                {
+                    if (reason == "menu item is disabled")
+                    {
+                        job->last_reason = reason;
+                        return false;
+                    }
+                    close_open_menu();
+                    set_result(reply, "rejected", reason);
+                    return true;
+                }
             }
             job->wrote = true;
         }
