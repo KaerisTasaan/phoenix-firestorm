@@ -359,11 +359,6 @@ namespace
             set_result(response, "rejected", "panel is in single-folder view");
             return false;
         }
-        if (!panel->isListViewMode())
-        {
-            set_result(response, "rejected", "panel is not in default list view");
-            return false;
-        }
         active = panel->getActivePanel();
         if (!active || !active->getRootFolder())
         {
@@ -729,8 +724,6 @@ namespace
         state["single_folder_mode"] = panel ? panel->isSingleFolderMode() : false;
         state["view"] = !panel ? "closed"
             : panel->isSingleFolderMode() ? "single_folder"
-            : panel->isGalleryViewMode() ? "gallery"
-            : panel->isCombinationViewMode() ? "combination"
             : "list";
         state["filter"] = panel ? panel->getFilterText() : "";
         state["active_tab"] = active_tab_name(panel);
@@ -1468,11 +1461,7 @@ void LLInventoryListener::openPanel(LLSD const &data)
         {
             panel->onViewModeClick();
         }
-        if (!panel->isListViewMode())
-        {
-            panel->setViewMode(LLPanelMainInventory::MODE_LIST);
-        }
-        if (panel->isSingleFolderMode() || !panel->isListViewMode() || !panel->getVisible()
+        if (panel->isSingleFolderMode() || !panel->getVisible()
             || !panel->getActivePanel() || !panel->getActivePanel()->getRootFolder())
         {
             return false;
