@@ -73,6 +73,7 @@ namespace
     const U32 MAX_LINK_DEPTH = 8;
     const F64 UI_WAIT_SECONDS = 5.0;
     const F64 DELETE_WAIT_SECONDS = 30.0;
+    const F64 NAME_WAIT_SECONDS = 15.0;
     const char* PASTE_PARTIAL_MESSAGE = "Paste complete but may be partial, inspect results to check outcome.";
     const char* INCOMPLETE_LIST_MESSAGE = "List may be incomplete, inspect load state.";
 
@@ -2284,7 +2285,7 @@ void LLInventoryListener::renameObject(LLSD const &data)
         bool finished = false;
     };
     auto job = std::make_shared<RenameJob>();
-    wait_until(response, UI_WAIT_SECONDS, [object_id, name, job](Response& reply)
+    wait_until(response, NAME_WAIT_SECONDS, [object_id, name, job](Response& reply)
     {
         std::string reason;
         if (!valid_rename(name, reason))
@@ -2374,9 +2375,7 @@ void LLInventoryListener::renameObject(LLSD const &data)
             set_result(reply, "completed");
             return true;
         }
-        set_result(reply, "dispatched");
-        reply["reason"] = "rename ran and the observed name does not yet match";
-        return true;
+        return false;
     }, [job, object_id](Response& reply)
     {
         reply["object_id"] = object_id;
@@ -2403,7 +2402,7 @@ void LLInventoryListener::createFolder(LLSD const &data)
         std::set<LLUUID> before_children;
     };
     auto job = std::make_shared<CreateJob>();
-    wait_until(response, UI_WAIT_SECONDS, [name, folder_id, job](Response& reply)
+    wait_until(response, NAME_WAIT_SECONDS, [name, folder_id, job](Response& reply)
     {
         std::string reason;
         if (!valid_rename(name, reason))
@@ -2521,9 +2520,7 @@ void LLInventoryListener::createFolder(LLSD const &data)
             set_result(reply, "completed");
             return true;
         }
-        set_result(reply, "completed_partial");
-        reply["next_step"] = "rename";
-        return true;
+        return false;
     }, [job](Response& reply)
     {
         if (job->created)
