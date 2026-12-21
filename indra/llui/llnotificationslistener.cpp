@@ -339,6 +339,10 @@ bool LLNotificationsListener::Forwarder::handle(const LLSD& notification) const
     // Are we also being asked to auto-respond?
     if (mRespond)
     {
+        if (!leapPromptOwner(note->id()).empty())
+        {
+            return false;
+        }
         LL_INFOS("LLNotificationsListener") << "should respond" << LL_ENDL;
         note->respond(LLSD::emptyMap());
         // Did that succeed in removing the notification? Only cancel() if

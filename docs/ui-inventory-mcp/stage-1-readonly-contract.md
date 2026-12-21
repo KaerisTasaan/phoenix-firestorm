@@ -50,7 +50,7 @@ Scoped commands reject a Library UUID. Shipped reads stay unscoped.
 - Pump `LLStartUp`: `getStartupState`, `waitReady` with optional `timeout_seconds`
 - Pump `LLAppViewer`: `userQuit`, `continueQuit`. Shipped `requestQuit` and `forceQuit` stay. `continueQuit` rejects an out-of-range `option` and keeps the continuation.
 - Pump `LLAgent`: `applySessionDefaults`
-- Pump `LLNotifications`: `listChannelNotifications`, `respondWithReply`. `respond` and `respondWithReply` refuse a prompt owned by inventory or quit. `respondWithReply` returns `stale` when the notification is not open.
+- Pump `LLNotifications`: `listChannelNotifications`, `respondWithReply`. `respond`, `respondWithReply`, and a `forward` listener with `respond` set refuse a prompt owned by inventory or quit. `respondWithReply` returns `stale` when the notification is not open.
 
 ## Reply result
 
