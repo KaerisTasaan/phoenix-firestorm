@@ -2376,10 +2376,15 @@ void LLInventoryListener::renameObject(LLSD const &data)
             return true;
         }
         return false;
-    }, [job, object_id](Response& reply)
+    }, [job, object_id, name](Response& reply)
     {
         reply["object_id"] = object_id;
         reply["name"] = object_info(object_id)["name"];
+        if (reply["name"].asString() == name)
+        {
+            set_result(reply, "completed");
+            return;
+        }
         if (job->finished || job->rename_committed)
         {
             set_result(reply, "dispatched", "rename ran and the result is not yet visible");
@@ -2521,17 +2526,22 @@ void LLInventoryListener::createFolder(LLSD const &data)
             return true;
         }
         return false;
-    }, [job](Response& reply)
+    }, [job, name](Response& reply)
     {
         if (job->created)
         {
-            set_result(reply, "dispatched", "create ran and the result is not yet visible");
             if (job->created_id.notNull())
             {
                 reply["created_id"] = job->created_id;
                 reply["name"] = object_info(job->created_id)["name"];
+                if (reply["name"].asString() == name)
+                {
+                    set_result(reply, "completed");
+                    return;
+                }
                 reply["next_step"] = "rename";
             }
+            set_result(reply, "dispatched", "create ran and the result is not yet visible");
             return;
         }
         set_result(reply, "rejected", "timeout");
