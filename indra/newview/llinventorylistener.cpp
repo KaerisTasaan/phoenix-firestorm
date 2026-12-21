@@ -110,6 +110,9 @@ namespace
         }
     }
 
+    bool renamer_visible(LLFolderView* root);
+    bool is_created_folder(const LLUUID& created, const LLUUID& dest, const std::set<LLUUID>& before_children);
+
     LLUUID view_uuid(LLFolderViewItem* item)
     {
         if (!item || !item->getViewModelItem())
@@ -758,10 +761,11 @@ namespace
         state["rows"] = rows;
         state["truncated"] = truncated;
         LLFolderView* root = active ? active->getRootFolder() : nullptr;
+        const bool editor_open = renamer_visible(root);
         LLSD editor;
-        editor["open"] = root && root->getRenamer();
-        editor["target_id"] = (root && root->getRenameItem()) ? view_uuid(root->getRenameItem()) : LLUUID::null;
-        editor["text"] = root ? root->getRenameText() : "";
+        editor["open"] = editor_open;
+        editor["target_id"] = (editor_open && root->getRenameItem()) ? view_uuid(root->getRenameItem()) : LLUUID::null;
+        editor["text"] = editor_open ? root->getRenameText() : "";
         state["rename_editor"] = editor;
         LLMenuGL* menu = visible_menu();
         LLSD menu_state;
@@ -1163,6 +1167,11 @@ namespace
         reply["message"] = PASTE_PARTIAL_MESSAGE;
     }
 
+    bool renamer_visible(LLFolderView* root)
+    {
+        return root && root->getRenamer() && root->getRenamer()->getVisible();
+    }
+
     bool is_created_folder(const LLUUID& created, const LLUUID& dest, const std::set<LLUUID>& before_children)
     {
         if (created.isNull() || created == dest || before_children.count(created))
@@ -1175,6 +1184,41 @@ namespace
         }
         const LLUUID parent = dest.notNull() ? dest : gInventory.getRootFolderID();
         return object_parent(created) == parent;
+    }
+
+    LLUUID find_new_child_folder(const LLUUID& dest, const std::set<LLUUID>& before_children)
+    {
+        const LLUUID parent = dest.notNull() ? dest : gInventory.getRootFolderID();
+        LLUUID found;
+        for (const LLUUID& id : folder_child_ids(parent))
+        {
+            if (!is_created_folder(id, dest, before_children))
+            {
+                continue;
+            }
+            if (found.notNull())
+            {
+                return LLUUID::null;
+            }
+            found = id;
+        }
+        return found;
+    }
+
+    bool close_unchanged_renamer(LLFolderView* root)
+    {
+        if (!renamer_visible(root) || !root->getRenameItem())
+        {
+            return true;
+        }
+        const LLUUID editor_id = view_uuid(root->getRenameItem());
+        const std::string current_name = object_info(editor_id)["name"].asString();
+        if (root->getRenameText() != current_name)
+        {
+            return false;
+        }
+        root->finishRenamingItem();
+        return !renamer_visible(root);
     }
 
     bool delete_finished(const uuid_vec_t& sources)
@@ -2075,11 +2119,11 @@ void LLInventoryListener::closeMenu(LLSD const &data)
 
 void LLInventoryListener::continueAction(LLSD const &data)
 {
-    Response response(LLSD(), data);
+    ResponsePtr response = std::make_shared<Response>(LLSD(), data);
     const LLUUID continuation_id(data["continuation_id"].asUUID());
     if (sContinuation.continuation_id.isNull() || continuation_id != sContinuation.continuation_id)
     {
-        set_result(response, "stale", "continuation does not match");
+        set_result(*response, "stale", "continuation does not match");
         return;
     }
     LLNotificationPtr note(LLNotifications::instance().find(sContinuation.notification_id));
@@ -2087,7 +2131,7 @@ void LLInventoryListener::continueAction(LLSD const &data)
     {
         leapReleasePrompt(sContinuation.notification_id);
         sContinuation = Continuation();
-        set_result(response, "stale", "prompt is no longer open");
+        set_result(*response, "stale", "prompt is no longer open");
         return;
     }
     LLPanelMainInventory* panel = find_main_panel();
@@ -2095,14 +2139,54 @@ void LLInventoryListener::continueAction(LLSD const &data)
     if (!sContinuation.object_ids.empty() && active && selected_ids(active) != sContinuation.object_ids
         && sContinuation.stage != "paste" && sContinuation.stage != "paste_link")
     {
-        set_result(response, "stale", "selection changed");
+        set_result(*response, "stale", "selection changed");
         return;
     }
     const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
-    note->respond(notification_response_from_arguments(arguments, note));
+    const LLSD answer = notification_response_from_arguments(arguments, note);
+    if (!answer.isMap() || answer.size() == 0)
+    {
+        set_result(*response, "rejected", "answer is empty");
+        return;
+    }
+    const std::string stage = sContinuation.stage;
+    const uuid_vec_t sources = sContinuation.object_ids;
+    note->respond(answer);
     leapReleasePrompt(note->id());
     sContinuation = Continuation();
-    set_result(response, "completed");
+    if (stage != "Delete")
+    {
+        set_result(*response, "completed");
+        return;
+    }
+    wait_until(response, UI_WAIT_SECONDS, [sources](Response& reply)
+    {
+        reply["selection"] = ids_as_llsd(sources);
+        if (delete_finished(sources))
+        {
+            set_result(reply, "completed");
+            return true;
+        }
+        return false;
+    }, [sources](Response& reply)
+    {
+        reply["selection"] = ids_as_llsd(sources);
+        bool any_present = false;
+        for (const LLUUID& id : sources)
+        {
+            if (object_present(id))
+            {
+                any_present = true;
+                break;
+            }
+        }
+        set_result(reply, any_present ? "incomplete" : "dispatched",
+                   "delete answer ran and the result is not yet visible");
+        if (any_present)
+        {
+            reply["message"] = INCOMPLETE_LIST_MESSAGE;
+        }
+    });
 }
 
 static void run_named_menu_write(LLSD const& data,
@@ -2216,7 +2300,7 @@ void LLInventoryListener::renameObject(LLSD const &data)
             return true;
         }
         LLFolderView* root = active->getRootFolder();
-        if (root->getRenamer())
+        if (renamer_visible(root))
         {
             const LLUUID editor_id = view_uuid(root->getRenameItem());
             if (editor_id.isNull())
@@ -2257,7 +2341,7 @@ void LLInventoryListener::renameObject(LLSD const &data)
             }
             job->rename_committed = true;
         }
-        if (!root->getRenamer() || view_uuid(root->getRenameItem()) != object_id)
+        if (!renamer_visible(root) || view_uuid(root->getRenameItem()) != object_id)
         {
             return false;
         }
@@ -2368,32 +2452,56 @@ void LLInventoryListener::createFolder(LLSD const &data)
             job->before_children = folder_child_ids(dest);
             if (!commit_named_action(panel, "New Folder", reason))
             {
+                close_open_menu();
                 set_result(reply, "rejected", reason);
                 return true;
             }
             job->created = true;
         }
-        LLFolderView* root = active->getRootFolder();
-        if (!root->getRenamer() || !root->getRenameItem())
-        {
-            return false;
-        }
         const LLUUID dest = folder_id.notNull() ? folder_id : gInventory.getRootFolderID();
-        const LLUUID editor_id = view_uuid(root->getRenameItem());
-        if (editor_id.isNull() || !is_created_folder(editor_id, folder_id, job->before_children))
+        if (job->created_id.isNull())
         {
-            return false;
+            job->created_id = find_new_child_folder(folder_id, job->before_children);
         }
         if (job->created_id.isNull())
         {
-            job->created_id = editor_id;
+            return false;
         }
         const LLUUID created = job->created_id;
         reply["created_id"] = created;
-        if (created != editor_id || !is_created_folder(created, folder_id, job->before_children))
+        LLFolderView* root = active->getRootFolder();
+        if (renamer_visible(root))
+        {
+            const LLUUID editor_id = view_uuid(root->getRenameItem());
+            if (editor_id != created)
+            {
+                if (!close_unchanged_renamer(root))
+                {
+                    return false;
+                }
+            }
+        }
+        uuid_vec_t ids{ created };
+        if (!prepare_rows_for_menu(active, ids, true, reason))
+        {
+            if (waitable_row_reason(reason))
+            {
+                return false;
+            }
+            set_result(reply, "dispatched", reason);
+            reply["name"] = object_info(created)["name"];
+            reply["next_step"] = "rename";
+            return true;
+        }
+        if (!renamer_visible(root) || view_uuid(root->getRenameItem()) != created)
+        {
+            root->startRenamingSelectedItem();
+            return false;
+        }
+        if (view_uuid(root->getRenameItem()) != created)
         {
             set_result(reply, "rejected", "rename editor is not bound to the new folder");
-            reply["editor_id"] = editor_id;
+            reply["editor_id"] = view_uuid(root->getRenameItem());
             reply["folder_id"] = dest;
             return true;
         }
@@ -2601,12 +2709,18 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
                 {
                     return false;
                 }
+                close_open_menu();
                 set_result(reply, reason == "selection changed" ? "stale" : "rejected", reason);
                 return true;
             }
             job->before_notes = visible_notification_ids();
             if (!commit_named_action(panel, "Delete", reason))
             {
+                close_open_menu();
+                if (reason == "menu item is disabled")
+                {
+                    return false;
+                }
                 set_result(reply, "rejected", reason);
                 return true;
             }
@@ -2638,6 +2752,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
         return false;
     }, [job](Response& reply)
     {
+        close_open_menu();
         if (job->wrote)
         {
             set_result(reply, "dispatched", "delete ran and the result is not yet visible");
