@@ -163,6 +163,7 @@ public:
     bool addInventoryPanelSelection(const uuid_vec_t& object_ids);
     bool removeInventoryPanelSelection(const uuid_vec_t& object_ids);
     void setInventoryPanelFilter(const std::string& filter);
+    bool isInventoryPanelFilterSettled() const;
     void setInventoryPanelSort(const LLSD& desired);
     bool setInventoryPanelViewMode(const std::string& view_mode);
     LLSD getInventoryPanelContextActions();

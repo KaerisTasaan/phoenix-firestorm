@@ -40,6 +40,7 @@
 #include "lltransutil.h"
 #include "llwearableitemslist.h"
 #include "stringize.h"
+#include "llcallbacklist.h"
 
 #include <memory>
 
@@ -365,6 +366,8 @@ private:
     std::shared_ptr<LLEventAPI::Response> mResponse;
 };
 
+bool inventory_object_removed(const LLUUID& id);
+
 class InventoryGoneWait : public LLInventoryObserver
 {
 public:
@@ -377,7 +380,7 @@ public:
     {
         for (const LLUUID& id : mObjectIDs)
         {
-            if (gInventory.getObject(id))
+            if (!inventory_object_removed(id))
             {
                 return;
             }
@@ -396,11 +399,36 @@ private:
     std::shared_ptr<LLEventAPI::Response> mResponse;
 };
 
+bool inventory_object_removed(const LLUUID& id)
+{
+    LLInventoryObject* obj = gInventory.getObject(id);
+    if (!obj)
+    {
+        return true;
+    }
+    const LLUUID trash_id = gInventory.findCategoryUUIDForType(LLFolderType::FT_TRASH);
+    LLUUID parent = obj->getParentUUID();
+    while (parent.notNull())
+    {
+        if (parent == trash_id)
+        {
+            return true;
+        }
+        LLInventoryObject* parent_obj = gInventory.getObject(parent);
+        if (!parent_obj)
+        {
+            break;
+        }
+        parent = parent_obj->getParentUUID();
+    }
+    return false;
+}
+
 bool inventory_ids_gone(const uuid_vec_t& object_ids)
 {
     for (const LLUUID& id : object_ids)
     {
-        if (gInventory.getObject(id))
+        if (!inventory_object_removed(id))
         {
             return false;
         }
@@ -422,6 +450,35 @@ void wait_for_name(const LLUUID& object_id, const std::string& name, std::shared
     }
     InventoryNameWait* waiter = new InventoryNameWait(object_id, name, response);
     gInventory.addObserver(waiter);
+}
+
+LLSD action_args(const LLSD& data)
+{
+    if (data.has("arguments") && data["arguments"].isMap())
+    {
+        return data["arguments"];
+    }
+    return data;
+}
+
+void wait_for_filter(LLPanelMainInventory* panel, std::shared_ptr<LLEventAPI::Response> response)
+{
+    if (!panel || !panel->isInventoryPanelAvailable())
+    {
+        response->setResponse(llsd::map("result", "rejected"));
+        return;
+    }
+    if (!panel->isInventoryPanelFilterSettled())
+    {
+        doOnIdleOneTime([panel, response]()
+        {
+            wait_for_filter(panel, response);
+        });
+        return;
+    }
+    LLSD reply = panel->getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
+    reply["result"] = "completed";
+    response->setResponse(reply);
 }
 
 void wait_for_gone(const uuid_vec_t& object_ids, LLPanelMainInventory* panel, std::shared_ptr<LLEventAPI::Response> response)
@@ -492,15 +549,15 @@ void LLInventoryListener::collapseFolder(LLSD const &data)
 
 void LLInventoryListener::setFilter(LLSD const &data)
 {
-    Response response(LLSD(), data);
-    LLPanelMainInventory* panel = require_inventory_panel(response);
+    auto response = std::make_shared<Response>(LLSD(), data);
+    LLPanelMainInventory* panel = require_inventory_panel(*response);
     if (!panel || !data["filter"].isString())
     {
-        response.setResponse(llsd::map("result", "rejected"));
+        response->setResponse(llsd::map("result", "rejected"));
         return;
     }
     panel->setInventoryPanelFilter(data["filter"].asString());
-    reply_panel_state(response, panel);
+    wait_for_filter(panel, response);
 }
 
 void LLInventoryListener::setSort(LLSD const &data)
@@ -588,11 +645,12 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
         return;
     }
     const std::string action_id = data["action_id"].asString();
+    const LLSD args = action_args(data);
     const std::string new_folder = "New Folder";
     if (action_id.size() >= new_folder.size() &&
         action_id.compare(action_id.size() - new_folder.size(), new_folder.size(), new_folder) == 0)
     {
-        if (!data["name"].isString() || data["name"].asString().empty())
+        if (!args["name"].isString() || args["name"].asString().empty())
         {
             response->setResponse(llsd::map("result", "rejected"));
             return;
@@ -618,23 +676,23 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
             response->setResponse(llsd::map("result", "rejected"));
             return;
         }
-        panel->createInventoryPanelFolder(parent, data["name"].asString(),
+        panel->createInventoryPanelFolder(parent, args["name"].asString(),
             [response](LLSD reply)
             {
                 response->setResponse(reply);
             });
         return;
     }
-    LLSD started = panel->invokeInventoryPanelAction(action_id, data);
+    LLSD started = panel->invokeInventoryPanelAction(action_id, args);
     response->setResponse(started);
     const std::string result = started["result"].asString();
     if (result == "rejected" || result == "stale" || result == "unsupported" || result == "awaiting_input")
     {
         return;
     }
-    if (action_id.find("Rename") != std::string::npos && data["name"].isString())
+    if (action_id.find("Rename") != std::string::npos && args["name"].isString())
     {
-        wait_for_name(started["object_id"].asUUID(), data["name"].asString(), response);
+        wait_for_name(started["object_id"].asUUID(), args["name"].asString(), response);
         return;
     }
     if (action_id.find("Delete") != std::string::npos)
@@ -656,16 +714,17 @@ void LLInventoryListener::continueAction(LLSD const &data)
     {
         return;
     }
-    LLSD started = panel->continueInventoryPanelAction(data["continuation_id"].asUUID(), data);
+    const LLSD args = action_args(data);
+    LLSD started = panel->continueInventoryPanelAction(data["continuation_id"].asUUID(), args);
     response->setResponse(started);
     const std::string result = started["result"].asString();
     if (result == "rejected" || result == "stale" || result == "unsupported" || result == "awaiting_input")
     {
         return;
     }
-    if (data["name"].isString() && started.has("object_id"))
+    if (args["name"].isString() && started.has("object_id"))
     {
-        wait_for_name(started["object_id"].asUUID(), data["name"].asString(), response);
+        wait_for_name(started["object_id"].asUUID(), args["name"].asString(), response);
         return;
     }
     if (started.has("bound_ids"))

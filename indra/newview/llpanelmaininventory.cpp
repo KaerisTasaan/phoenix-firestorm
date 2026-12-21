@@ -4054,6 +4054,16 @@ void LLPanelMainInventory::setInventoryPanelFilter(const std::string& filter)
     ++mInventoryPanelStateVersion;
 }
 
+bool LLPanelMainInventory::isInventoryPanelFilterSettled() const
+{
+    const LLInventoryPanel* panel = getActivePanel();
+    if (!panel)
+    {
+        return true;
+    }
+    return !panel->getFilter().isModified();
+}
+
 void LLPanelMainInventory::setInventoryPanelSort(const LLSD& desired)
 {
     if (!mActivePanel)
@@ -4268,9 +4278,7 @@ LLSD LLPanelMainInventory::continueInventoryPanelAction(const LLUUID& continuati
             mInventoryPanelContinuations.erase(found);
             return panel_result("rejected");
         }
-        LLSD response;
-        response["option"] = 0;
-        note->respond(response);
+        note->respond(note->getResponseTemplate(LLNotification::WITH_DEFAULT_BUTTON));
         mInventoryPanelContinuations.erase(found);
         LLSD reply = getInventoryPanelState(INVENTORY_PANEL_MAX_PAGE_SIZE);
         reply["bound_ids"] = LLSD::emptyArray();
@@ -4304,8 +4312,7 @@ LLSD LLPanelMainInventory::continueInventoryPanelAction(const LLUUID& continuati
                 mInventoryPanelContinuations.erase(found);
                 return panel_result("stale");
             }
-            LLSD response;
-            response["option"] = 0;
+            LLSD response = note->getResponseTemplate(LLNotification::WITH_DEFAULT_BUTTON);
             response["new_name"] = args["name"].asString();
             note->respond(response);
         }
