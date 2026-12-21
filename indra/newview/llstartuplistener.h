@@ -41,6 +41,8 @@ public:
 private:
     void postStartupState(const LLSD&) const;
     void getStateTable(const LLSD&) const;
+    void getStartupState(const LLSD&) const;
+    void waitReady(const LLSD&) const;
 
     //LLStartup* mStartup;
 };

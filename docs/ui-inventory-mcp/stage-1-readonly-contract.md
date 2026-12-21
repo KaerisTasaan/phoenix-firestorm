@@ -1,76 +1,80 @@
-# UI inventory MCP stage 1 contract
+# UI inventory LEAP contract
 
-This file records the contract that the current viewer code implements.
+This file records the LEAP contract that the current viewer code implements.
 
-The viewer listener registers nine LEAP operations:
+## Shipped reads
 
-- `getUIState`
-- `expandFolder`
-- `collapseFolder`
-- `selectObject`
-- `setFilter`
-- `setSort`
-- `setViewMode`
-- `getContextActions`
-- `resolveLink`
+These commands keep the shipped payload and reply shape:
 
-`getUIState` returns the bounded visible-row page.
+- `getItemsInfo`
+- `getDirectDescendants`
+- `getFolderTypeNames`
+- `getAssetTypeNames`
+- `getBasicFolderID`
+- `collectDescendantsIf`
 
-## State result
+## Scoped inventory commands
 
-`getUIState`, `expandFolder`, `collapseFolder`, `selectObject`, `setFilter`, `setSort`, and `setViewMode` return the active-panel state from `getInventoryMCPState`.
+Pump `LLInventory`:
 
-The state object includes:
+- `openPanel`
+- `getUIState` with `max_rows`
+- `getRoot`
+- `getUserItemsInfo` with `item_ids`
+- `getUserDirectDescendants` with `folder_id`, optional `limit`, optional `cursor`
+- `expandFolder`, `collapseFolder`
+- `setFilter` with `filter`
+- `setTab` with `tab`
+- `getLoadState` with optional `folder_id` and `item_id`
+- `setSort` with `sort_by`, `folders_always_by_name`, `system_folders_to_top`
+- `selectObjects`, `addToSelection`, `removeFromSelection` with `object_ids`
+- `openMenu` with optional `menu`
+- `getContextActions` with `menu_token`
+- `invokeContextAction` with `menu_token`, `action_id`, optional `arguments`
+- `closeMenu` with optional `menu_token`
+- `continueAction` with `continuation_id`, optional `arguments`
+- `renameObject` with `object_id`, `name`, optional `arguments`
+- `createFolder` with `name`, optional `folder_id`, optional `arguments`
+- `moveObjects` with `folder_id`, optional `arguments`
+- `deleteSelection` with optional `arguments`
+- `copySelection`, `cutSelection`
+- `pasteInto`, `pasteLinkInto` with `folder_id`
+- `createLink` with `object_id`, `folder_id`
+- `protectFolder`, `unprotectFolder` with `folder_id`
+- `getPermissions` with `object_id`
+- `resolveLink` with `object_id`
 
-- `panel_token`
-- `session_id`
-- `ui_state_version`
-- `view_mode`: `list`, `gallery`, or `combination`
-- `filter`
-- `available`
-- `sort_order`
-- `selected`
-- `rows`
-- `returned_count`
-- `complete`
-- `truncated`
-- `limited`
-- `next_cursor`
-- `limit_reason`
+Scoped commands reject a Library UUID. Shipped reads stay unscoped.
 
-Each row includes `id`, `parent_id`, `name`, `kind`, `visible`, and `expanded`.
+## Session commands
 
-`getUIState` accepts optional `max_rows`. The default page size is 100.
+- Pump `LLPanelLogin`: `commitLogin`
+- Pump `LLStartUp`: `getStartupState`, `waitReady` with optional `timeout_seconds`
+- Pump `LLAppViewer`: `userQuit`, `continueQuit`. Shipped `requestQuit` and `forceQuit` stay.
+- Pump `LLAgent`: `applySessionDefaults`
+- Pump `LLNotifications`: `listChannelNotifications`, `respondWithReply`. `respondWithReply` refuses a prompt owned by inventory or quit.
 
-When the active panel is absent, `available` is `false` and `rows` is empty.
+## Reply result
 
-## Context actions and links
+Every new command reply carries `result`:
 
-`getContextActions` accepts `object_id`. It returns action IDs, labels, and availability for `open`, `rename`, `move`, `copy`, and `delete`.
+- `completed`
+- `completed_partial`
+- `incomplete`
+- `dispatched`
+- `rejected`
+- `awaiting_input`
+- `unsupported`
+- `stale`
 
-`resolveLink` accepts `object_id`. It follows at most eight links.
+An `awaiting_input` reply holds `continuation_id` and the notification UUID.
+
+Paste uses this message: Paste complete but may be partial, inspect results to check outcome.
+
+A list or menu read while load is unfinished uses this message: List may be incomplete, inspect load state.
 
 ## Bounds
 
-The viewer constants in `llinventorymcpcontract.h` define the shared defaults:
-
-- 100 rows per page
-- 500 returned objects
-- folder depth 32
-- traversal work 5000
-- response size 1 MiB
+- 100 rows per UI state page
+- 100 children per descendant page
 - link depth 8
-
-## MCP names
-
-`firestorm-inventory-mcp` exposes:
-
-- `inventory.get_ui_state`
-- `inventory.expand_folder`
-- `inventory.collapse_folder`
-- `inventory.select_object`
-- `inventory.set_filter`
-- `inventory.set_sort`
-- `inventory.set_view_mode`
-- `inventory.get_context_actions`
-- `inventory.resolve_link`

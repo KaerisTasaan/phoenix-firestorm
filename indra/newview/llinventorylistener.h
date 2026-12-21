@@ -28,7 +28,6 @@
 #define LL_LLINVENTORYLISTENER_H
 
 #include "lleventapi.h"
-#include "llinventoryfunctions.h"
 
 class LLInventoryListener : public LLEventAPI
 {
@@ -42,16 +41,39 @@ private:
     void getBasicFolderID(LLSD const &data);
     void getDirectDescendants(LLSD const &data);
     void collectDescendantsIf(LLSD const &data);
+
+    void openPanel(LLSD const &data);
     void getUIState(LLSD const &data);
+    void getRoot(LLSD const &data);
+    void getUserItemsInfo(LLSD const &data);
+    void getUserDirectDescendants(LLSD const &data);
     void expandFolder(LLSD const &data);
     void collapseFolder(LLSD const &data);
-    void selectObject(LLSD const &data);
     void setFilter(LLSD const &data);
+    void setTab(LLSD const &data);
+    void getLoadState(LLSD const &data);
     void setSort(LLSD const &data);
-    void setViewMode(LLSD const &data);
+    void selectObjects(LLSD const &data);
+    void addToSelection(LLSD const &data);
+    void removeFromSelection(LLSD const &data);
+    void openMenu(LLSD const &data);
     void getContextActions(LLSD const &data);
+    void invokeContextAction(LLSD const &data);
+    void closeMenu(LLSD const &data);
+    void continueAction(LLSD const &data);
+    void renameObject(LLSD const &data);
+    void createFolder(LLSD const &data);
+    void moveObjects(LLSD const &data);
+    void deleteSelection(LLSD const &data);
+    void copySelection(LLSD const &data);
+    void cutSelection(LLSD const &data);
+    void pasteInto(LLSD const &data);
+    void pasteLinkInto(LLSD const &data);
+    void createLink(LLSD const &data);
+    void protectFolder(LLSD const &data);
+    void unprotectFolder(LLSD const &data);
+    void getPermissions(LLSD const &data);
     void resolveLink(LLSD const &data);
 };
 
 #endif // LL_LLINVENTORYLISTENER_H
-

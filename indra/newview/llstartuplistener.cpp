@@ -34,7 +34,9 @@
 // std headers
 // external library headers
 // other Linden headers
+#include "llcallbacklist.h"
 #include "llstartup.h"
+#include "lltimer.h"
 #include "stringize.h"
 
 LLStartupListener::LLStartupListener(/* LLStartUp* instance */):
@@ -45,6 +47,14 @@ LLStartupListener::LLStartupListener(/* LLStartUp* instance */):
         &LLStartupListener::postStartupState);
     add("getStateTable", "Reply with array of EStartupState string names",
         &LLStartupListener::getStateTable);
+    add("getStartupState",
+        "Reply with the current startup state string.",
+        &LLStartupListener::getStartupState,
+        llsd::map("reply", LLSD()));
+    add("waitReady",
+        "Wait until the viewer reports STATE_STARTED. Optional timeout_seconds defaults to 120.",
+        &LLStartupListener::waitReady,
+        llsd::map("reply", LLSD()));
 }
 
 void LLStartupListener::postStartupState(const LLSD&) const
@@ -72,4 +82,52 @@ void LLStartupListener::getStateTable(const LLSD& event) const
         table.append(LLStartUp::startupStateToString(EStartupState(istate)));
     }
     response["table"] = table;
+}
+
+void LLStartupListener::getStartupState(const LLSD& event) const
+{
+    Response response(LLSD(), event);
+    response["result"] = "completed";
+    response["startup_state"] = LLStartUp::getStartupStateString();
+}
+
+void LLStartupListener::waitReady(const LLSD& event) const
+{
+    auto response = std::make_shared<Response>(LLSD(), event);
+    F64 timeout = 120.0;
+    if (event.has("timeout_seconds"))
+    {
+        timeout = event["timeout_seconds"].asReal();
+        if (timeout <= 0.0)
+        {
+            (*response)["result"] = "rejected";
+            (*response)["reason"] = "timeout_seconds must be greater than zero";
+            return;
+        }
+    }
+
+    if (LLStartUp::getStartupState() == STATE_STARTED)
+    {
+        (*response)["result"] = "completed";
+        (*response)["startup_state"] = LLStartUp::getStartupStateString();
+        return;
+    }
+
+    const F64 deadline = LLTimer::getElapsedSeconds() + timeout;
+    doOnIdleRepeating([response, deadline]()
+    {
+        (*response)["startup_state"] = LLStartUp::getStartupStateString();
+        if (LLStartUp::getStartupState() == STATE_STARTED)
+        {
+            (*response)["result"] = "completed";
+            return true;
+        }
+        if (LLTimer::getElapsedSeconds() >= deadline)
+        {
+            (*response)["result"] = "rejected";
+            (*response)["reason"] = "timeout";
+            return true;
+        }
+        return false;
+    });
 }

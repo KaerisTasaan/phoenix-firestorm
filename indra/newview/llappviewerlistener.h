@@ -46,6 +46,8 @@ public:
 private:
     void requestQuit(const LLSD& event);
     void forceQuit(const LLSD& event);
+    void userQuit(const LLSD& event);
+    void continueQuit(const LLSD& event);
 
     LLAppViewerGetter mAppViewerGetter;
 };

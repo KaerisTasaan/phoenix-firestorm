@@ -31,10 +31,77 @@
 // associated header
 #include "llappviewerlistener.h"
 // STL headers
+#include <map>
 // std headers
 // external library headers
 // other Linden headers
 #include "llappviewer.h"
+#include "llleapownedprompts.h"
+#include "llnotificationptr.h"
+#include "llnotifications.h"
+#include "lluuid.h"
+
+namespace
+{
+    struct QuitContinuation
+    {
+        LLUUID continuation_id;
+        LLUUID notification_id;
+    };
+
+    QuitContinuation sQuit;
+
+    LLNotificationPtr find_confirm_quit()
+    {
+        LLNotificationChannelPtr channel(LLNotifications::instance().getChannel("Visible"));
+        if (!channel)
+        {
+            return nullptr;
+        }
+        LLNotificationPtr found;
+        channel->forEachNotification([&found](LLNotificationPtr note)
+        {
+            if (note && note->getName() == "ConfirmQuit")
+            {
+                found = note;
+            }
+        });
+        return found;
+    }
+
+    LLSD notification_response_from_arguments(const LLSD& arguments, LLNotificationPtr note)
+    {
+        if (arguments.has("response") && arguments["response"].isMap())
+        {
+            return arguments["response"];
+        }
+
+        LLSD response = LLSD::emptyMap();
+        std::string button = arguments["button"].asString();
+        if (button.empty() && arguments.has("accept"))
+        {
+            button = arguments["accept"].asBoolean() ? "OK_okcancelignore" : "Cancel_okcancelignore";
+        }
+        if (button.empty() && arguments.has("option"))
+        {
+            const S32 option = arguments["option"].asInteger();
+        if (note && note->getForm())
+        {
+            const LLSD form = note->getForm()->asLLSD();
+            if (option >= 0 && option < form.size())
+            {
+                button = form[option]["name"].asString();
+            }
+        }
+        }
+        if (button.empty())
+        {
+            button = "OK_okcancelignore";
+        }
+        response[button] = true;
+        return response;
+    }
+}
 
 LLAppViewerListener::LLAppViewerListener(const LLAppViewerGetter& getter):
     LLEventAPI("LLAppViewer",
@@ -48,6 +115,14 @@ LLAppViewerListener::LLAppViewerListener(const LLAppViewerGetter& getter):
     add("forceQuit",
         "Quit abruptly",
         &LLAppViewerListener::forceQuit);
+    add("userQuit",
+        "Run File Quit and reply with the observed quit state.",
+        &LLAppViewerListener::userQuit,
+        llsd::map("reply", LLSD()));
+    add("continueQuit",
+        "Answer ConfirmQuit. Optional arguments hold the prompt answer.",
+        &LLAppViewerListener::continueQuit,
+        llsd::map("reply", LLSD()));
 }
 
 void LLAppViewerListener::requestQuit(const LLSD& event)
@@ -60,4 +135,70 @@ void LLAppViewerListener::forceQuit(const LLSD& event)
 {
     LL_INFOS() << "Listener requested force quit" << LL_ENDL;
     mAppViewerGetter()->forceQuit();
+}
+
+void LLAppViewerListener::userQuit(const LLSD& event)
+{
+    Response response(LLSD(), event);
+    LLAppViewer* app = mAppViewerGetter();
+    if (!app)
+    {
+        response["result"] = "rejected";
+        response["reason"] = "viewer is unavailable";
+        return;
+    }
+
+    app->userQuit();
+    LLNotificationPtr prompt = find_confirm_quit();
+    if (prompt)
+    {
+        sQuit.continuation_id.generate();
+        sQuit.notification_id = prompt->id();
+        leapClaimPrompt(prompt->id(), "quit");
+        response["result"] = "awaiting_input";
+        response["continuation_id"] = sQuit.continuation_id;
+        response["notification_uuid"] = prompt->id();
+        response["notification_name"] = prompt->getName();
+        response["message"] = prompt->getMessage();
+        return;
+    }
+
+    response["result"] = "completed";
+    response["reason"] = "quit requested";
+}
+
+void LLAppViewerListener::continueQuit(const LLSD& event)
+{
+    Response response(LLSD(), event);
+    LLNotificationPtr prompt = find_confirm_quit();
+    if (!prompt)
+    {
+        response["result"] = "stale";
+        response["reason"] = "ConfirmQuit is not open";
+        return;
+    }
+
+    if (event.has("continuation_id"))
+    {
+        const LLUUID continuation_id(event["continuation_id"].asUUID());
+        if (sQuit.continuation_id.notNull() && continuation_id != sQuit.continuation_id)
+        {
+            response["result"] = "stale";
+            response["reason"] = "continuation does not match";
+            return;
+        }
+    }
+    if (sQuit.notification_id.notNull() && prompt->id() != sQuit.notification_id)
+    {
+        response["result"] = "stale";
+        response["reason"] = "quit prompt changed";
+        return;
+    }
+
+    const LLSD arguments = event.has("arguments") ? event["arguments"] : LLSD();
+    prompt->respond(notification_response_from_arguments(arguments, prompt));
+    leapReleasePrompt(prompt->id());
+    sQuit = QuitContinuation();
+    response["result"] = "completed";
+    response["reason"] = "quit requested";
 }

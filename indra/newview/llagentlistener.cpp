@@ -31,6 +31,7 @@
 #include "llagentlistener.h"
 
 #include "llagent.h"
+#include "llstartup.h"
 #include "llagentcamera.h"
 #include "llavatarname.h"
 #include "llavatarnamecache.h"
@@ -133,6 +134,10 @@ LLAgentListener::LLAgentListener(LLAgent &agent)
         "[\"obj_uuid\"]: id of object to look at, use this or [\"position\"] to indicate the target\n"
         "[\"position\"]: region position {x, y, z} where to find closest object or avatar to look at",
         &LLAgentListener::lookAt);
+    add("applySessionDefaults",
+        "Set Autorespond and Unavailable on after the viewer is ready. Return both live values.",
+        &LLAgentListener::applySessionDefaults,
+        llsd::map("reply", LLSD()));
     add("getGroups",
         "Send information about the agent's groups on [\"reply\"]:\n"
         "[\"groups\"]: array of group information\n"
@@ -872,4 +877,22 @@ void LLAgentListener::getAgentScreenPos(LLSD const& event_data)
     response["onscreen"] = LLViewerCamera::getInstance()->projectPosAgentToScreen(render_pos, screen_pos, false);
     response["x"] = screen_pos.mX;
     response["y"] = screen_pos.mY;
+}
+
+void LLAgentListener::applySessionDefaults(LLSD const& event_data)
+{
+    Response response(LLSD(), event_data);
+    if (LLStartUp::getStartupState() != STATE_STARTED)
+    {
+        response["result"] = "rejected";
+        response["reason"] = "viewer is not ready";
+        response["startup_state"] = LLStartUp::getStartupStateString();
+        return;
+    }
+
+    mAgent.setAutorespond();
+    mAgent.setDoNotDisturb(true);
+    response["result"] = "completed";
+    response["autorespond"] = mAgent.getAutorespond();
+    response["unavailable"] = mAgent.isDoNotDisturb();
 }

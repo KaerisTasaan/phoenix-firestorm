@@ -59,6 +59,7 @@ set(llui_SOURCE_FILES
     llmultislider.cpp
     llmultisliderctrl.cpp
     llnotifications.cpp
+    llleapownedprompts.cpp
     llnotificationslistener.cpp
     llnotificationsutil.cpp
     llpanel.cpp
@@ -178,6 +179,7 @@ set(llui_HEADER_FILES
     llmultislider.h
     llnotificationptr.h
     llnotifications.h
+    llleapownedprompts.h
     llnotificationslistener.h
     llnotificationsutil.h
     llnotificationtemplate.h
