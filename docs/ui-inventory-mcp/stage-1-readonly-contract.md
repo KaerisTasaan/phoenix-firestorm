@@ -73,6 +73,8 @@ Paste uses this message: Paste complete but may be partial, inspect results to c
 
 A delete answer that does not proceed returns `completed` with reason `delete cancelled` and does not wait for the items to leave the folder. Select, add, and remove open ancestor folders in the default list. A row that is still out of view waits for layout.
 
+A disabled menu item returns `rejected` and the action list. The command opens the menu once. The caller reads `enabled` on that list and decides the next command.
+
 A list or menu read while load is unfinished uses this message: List may be incomplete, inspect load state.
 
 ## Bounds

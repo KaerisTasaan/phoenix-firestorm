@@ -1135,7 +1135,14 @@ namespace
         return open_context_menu_now(panel, active, reason);
     }
 
-    bool commit_cut_with_one_reopen(LLPanelMainInventory* panel, LLInventoryPanel* active, std::string& reason, LLSD& actions)
+    void report_menu_actions(LLEventAPI::Response& reply)
+    {
+        LLSD actions = LLSD::emptyArray();
+        collect_menu_actions(bound_menu(), actions);
+        reply["actions"] = actions;
+    }
+
+    bool commit_cut_once(LLPanelMainInventory* panel, LLInventoryPanel* active, std::string& reason, LLSD& actions)
     {
         actions = LLSD::emptyArray();
         if (!ensure_context_menu(panel, active, reason))
@@ -1146,25 +1153,12 @@ namespace
         {
             return true;
         }
-        if (reason != "menu item is disabled")
-        {
-            return false;
-        }
-        close_open_menu();
-        if (!open_context_menu_now(panel, active, reason))
-        {
-            return false;
-        }
-        if (commit_named_action(panel, "Cut", reason))
-        {
-            return true;
-        }
         if (reason == "menu item is disabled")
         {
             collect_menu_actions(bound_menu(), actions);
-            close_open_menu();
             reason = "Cut is disabled";
         }
+        close_open_menu();
         return false;
     }
 
@@ -2384,6 +2378,10 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
     if (!commit_named_action(panel, action_id, reason))
     {
         set_result(response, "rejected", reason);
+        if (reason == "menu item is disabled")
+        {
+            report_menu_actions(response);
+        }
         return;
     }
     const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
@@ -2678,6 +2676,11 @@ static void run_named_menu_write(LLSD const& data,
         if (!commit_named_action(panel, action_id, reason))
         {
             set_result(reply, "rejected", reason);
+            if (reason == "menu item is disabled")
+            {
+                report_menu_actions(reply);
+            }
+            close_open_menu();
             return true;
         }
         *wrote = true;
@@ -2809,6 +2812,11 @@ void LLInventoryListener::renameObject(LLSD const &data)
                         return false;
                     }
                     set_result(reply, "rejected", reason);
+                    if (reason == "menu item is disabled")
+                    {
+                        report_menu_actions(reply);
+                    }
+                    close_open_menu();
                     return true;
                 }
                 if (maybe_answer_prompt(reply, before_notes, arguments, "Rename", ids, LLUUID::null))
@@ -2961,8 +2969,12 @@ void LLInventoryListener::createFolder(LLSD const &data)
             job->before_children = folder_child_ids(dest);
             if (!commit_named_action(panel, "New Folder", reason))
             {
-                close_open_menu();
                 set_result(reply, "rejected", reason);
+                if (reason == "menu item is disabled")
+                {
+                    report_menu_actions(reply);
+                }
+                close_open_menu();
                 return true;
             }
             job->created = true;
@@ -3119,34 +3131,16 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
         PromptExpect expect("inventory");
         if (!commit_named_action(panel, "Delete", reason))
         {
-            if (reason != "menu item is disabled")
+            if (reason == "menu item is disabled")
             {
+                report_menu_actions(reply);
                 close_open_menu();
-                set_result(reply, "rejected", reason);
+                set_result(reply, "rejected", "Delete is disabled");
                 return true;
             }
             close_open_menu();
-            if (!open_context_menu_now(panel, active, reason))
-            {
-                close_open_menu();
-                set_result(reply, reason == "selection changed" ? "stale" : "rejected", reason);
-                return true;
-            }
-            before_notes = visible_notification_ids();
-            if (!commit_named_action(panel, "Delete", reason))
-            {
-                LLSD actions = LLSD::emptyArray();
-                collect_menu_actions(bound_menu(), actions);
-                close_open_menu();
-                if (reason == "menu item is disabled")
-                {
-                    set_result(reply, "rejected", "Delete is disabled");
-                    reply["actions"] = actions;
-                    return true;
-                }
-                set_result(reply, "rejected", reason);
-                return true;
-            }
+            set_result(reply, "rejected", reason);
+            return true;
         }
         *committed = true;
         LLNotificationPtr note = first_new_notification(before_notes);
@@ -3260,7 +3254,7 @@ static void run_clipboard_write(LLSD const& data, const char* action_id, bool cu
         const std::set<LLUUID> before_notes = visible_notification_ids();
         PromptExpect expect("inventory");
         const bool committed = cut
-            ? commit_cut_with_one_reopen(panel, active, reason, cut_actions)
+            ? commit_cut_once(panel, active, reason, cut_actions)
             : (ensure_context_menu(panel, active, reason) && commit_named_action(panel, action_id, reason));
         if (!committed)
         {
@@ -3272,6 +3266,11 @@ static void run_clipboard_write(LLSD const& data, const char* action_id, bool cu
             if (reason == "Cut is disabled")
             {
                 reply["actions"] = cut_actions;
+            }
+            else if (reason == "menu item is disabled")
+            {
+                report_menu_actions(reply);
+                close_open_menu();
             }
             return true;
         }
