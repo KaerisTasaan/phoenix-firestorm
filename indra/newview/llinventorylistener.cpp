@@ -72,6 +72,7 @@ namespace
     const U32 MAX_DESCENDANT_PAGE = 100;
     const U32 MAX_LINK_DEPTH = 8;
     const F64 UI_WAIT_SECONDS = 5.0;
+    const F64 DELETE_WAIT_SECONDS = 30.0;
     const char* PASTE_PARTIAL_MESSAGE = "Paste complete but may be partial, inspect results to check outcome.";
     const char* INCOMPLETE_LIST_MESSAGE = "List may be incomplete, inspect load state.";
 
@@ -112,6 +113,7 @@ namespace
 
     bool renamer_visible(LLFolderView* root);
     bool is_created_folder(const LLUUID& created, const LLUUID& dest, const std::set<LLUUID>& before_children);
+    void close_open_menu();
 
     LLUUID view_uuid(LLFolderViewItem* item)
     {
@@ -615,7 +617,7 @@ namespace
             return false;
         }
         const S32 local_x = item->getLabelXPos() + 4;
-        const S32 local_y = llmax(1, item->getItemHeight() / 2);
+        const S32 local_y = item->getRect().getHeight() - item->getItemHeight() / 2;
         return item->localPointToOtherView(local_x, local_y, &x, &y, root);
     }
 
@@ -830,6 +832,7 @@ namespace
         root->handleRightMouseDown(x, y, MASK_NONE);
         if (selected_ids(active) != before)
         {
+            close_open_menu();
             reason = "selection changed";
             return false;
         }
@@ -2670,7 +2673,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
         std::set<LLUUID> before_notes;
     };
     auto job = std::make_shared<DeleteJob>();
-    wait_until(response, UI_WAIT_SECONDS, [arguments, job](Response& reply)
+    wait_until(response, DELETE_WAIT_SECONDS, [arguments, job](Response& reply)
     {
         LLPanelMainInventory* panel = nullptr;
         LLInventoryPanel* active = nullptr;
