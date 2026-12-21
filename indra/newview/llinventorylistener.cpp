@@ -72,7 +72,7 @@ namespace
     const U32 MAX_DESCENDANT_PAGE = 100;
     const U32 MAX_LINK_DEPTH = 8;
     const F64 UI_WAIT_SECONDS = 5.0;
-    const F64 DELETE_WAIT_SECONDS = 30.0;
+    const F64 DELETE_WAIT_SECONDS = 50.0;
     const F64 NAME_WAIT_SECONDS = 15.0;
     const char* PASTE_PARTIAL_MESSAGE = "Paste complete but may be partial, inspect results to check outcome.";
     const char* INCOMPLETE_LIST_MESSAGE = "List may be incomplete, inspect load state.";
@@ -2769,7 +2769,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
             reply["selection"] = ids_as_llsd(job->sources);
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "Delete was not committed");
     });
 }
 
