@@ -37,6 +37,7 @@
 #include "llfloatersidepanelcontainer.h"
 #include "llfolderview.h"
 #include "llfolderviewitem.h"
+#include "llfolderviewmodelinventory.h"
 #include "llinventorybridge.h"
 #include "llinventoryfunctions.h"
 #include "llinventorymodel.h"
@@ -111,12 +112,22 @@ namespace
 
     LLUUID view_uuid(LLFolderViewItem* item)
     {
-        if (!item)
+        if (!item || !item->getViewModelItem())
         {
             return LLUUID::null;
         }
-        LLInvFVBridge* bridge = dynamic_cast<LLInvFVBridge*>(item->getViewModelItem());
-        return bridge ? bridge->getUUID() : LLUUID::null;
+        LLFolderViewModelItemInventory* model =
+            dynamic_cast<LLFolderViewModelItemInventory*>(item->getViewModelItem());
+        if (!model)
+        {
+            return LLUUID::null;
+        }
+        if (model->getUUID().notNull())
+        {
+            return model->getUUID();
+        }
+        LLInventoryObject* object = model->getInventoryObject();
+        return object ? object->getUUID() : LLUUID::null;
     }
 
     bool in_user_inventory(const LLUUID& id)
@@ -346,6 +357,11 @@ namespace
         if (panel->isSingleFolderMode())
         {
             set_result(response, "rejected", "panel is in single-folder view");
+            return false;
+        }
+        if (!panel->isListViewMode())
+        {
+            set_result(response, "rejected", "panel is not in default list view");
             return false;
         }
         active = panel->getActivePanel();
@@ -1154,6 +1170,20 @@ namespace
         reply["message"] = PASTE_PARTIAL_MESSAGE;
     }
 
+    bool is_created_folder(const LLUUID& created, const LLUUID& dest, const std::set<LLUUID>& before_children)
+    {
+        if (created.isNull() || created == dest || before_children.count(created))
+        {
+            return false;
+        }
+        if (!gInventory.getCategory(created) || !in_user_inventory(created))
+        {
+            return false;
+        }
+        const LLUUID parent = dest.notNull() ? dest : gInventory.getRootFolderID();
+        return object_parent(created) == parent;
+    }
+
     bool delete_finished(const uuid_vec_t& sources)
     {
         if (sources.empty())
@@ -1438,7 +1468,12 @@ void LLInventoryListener::openPanel(LLSD const &data)
         {
             panel->onViewModeClick();
         }
-        if (panel->isSingleFolderMode() || !panel->getVisible())
+        if (!panel->isListViewMode())
+        {
+            panel->setViewMode(LLPanelMainInventory::MODE_LIST);
+        }
+        if (panel->isSingleFolderMode() || !panel->isListViewMode() || !panel->getVisible()
+            || !panel->getActivePanel() || !panel->getActivePanel()->getRootFolder())
         {
             return false;
         }
@@ -2192,6 +2227,21 @@ void LLInventoryListener::renameObject(LLSD const &data)
             return true;
         }
         LLFolderView* root = active->getRootFolder();
+        if (root->getRenamer())
+        {
+            const LLUUID editor_id = view_uuid(root->getRenameItem());
+            if (editor_id.isNull())
+            {
+                return false;
+            }
+            if (editor_id != object_id)
+            {
+                set_result(reply, "rejected", "rename editor is bound to a different object");
+                reply["object_id"] = object_id;
+                reply["editor_id"] = editor_id;
+                return true;
+            }
+        }
         if (!job->rename_committed)
         {
             uuid_vec_t ids{ object_id };
@@ -2224,6 +2274,13 @@ void LLInventoryListener::renameObject(LLSD const &data)
         }
         if (!job->finished)
         {
+            if (view_uuid(root->getRenameItem()) != object_id)
+            {
+                set_result(reply, "rejected", "rename editor is bound to a different object");
+                reply["object_id"] = object_id;
+                reply["editor_id"] = view_uuid(root->getRenameItem());
+                return true;
+            }
             root->setRenameText(name);
             if (root->getRenameText() != name)
             {
@@ -2267,6 +2324,7 @@ void LLInventoryListener::createFolder(LLSD const &data)
         bool created = false;
         bool finished = false;
         LLUUID created_id;
+        std::set<LLUUID> before_children;
     };
     auto job = std::make_shared<CreateJob>();
     wait_until(response, UI_WAIT_SECONDS, [name, folder_id, job](Response& reply)
@@ -2317,6 +2375,8 @@ void LLInventoryListener::createFolder(LLSD const &data)
                 set_result(reply, "rejected", reason);
                 return true;
             }
+            const LLUUID dest = folder_id.notNull() ? folder_id : gInventory.getRootFolderID();
+            job->before_children = folder_child_ids(dest);
             if (!commit_named_action(panel, "New Folder", reason))
             {
                 set_result(reply, "rejected", reason);
@@ -2329,17 +2389,23 @@ void LLInventoryListener::createFolder(LLSD const &data)
         {
             return false;
         }
+        const LLUUID dest = folder_id.notNull() ? folder_id : gInventory.getRootFolderID();
+        const LLUUID editor_id = view_uuid(root->getRenameItem());
+        if (editor_id.isNull() || !is_created_folder(editor_id, folder_id, job->before_children))
+        {
+            return false;
+        }
         if (job->created_id.isNull())
         {
-            job->created_id = view_uuid(root->getRenameItem());
+            job->created_id = editor_id;
         }
         const LLUUID created = job->created_id;
         reply["created_id"] = created;
-        if (created.isNull() || !in_user_inventory(created))
+        if (created != editor_id || !is_created_folder(created, folder_id, job->before_children))
         {
-            set_result(reply, "dispatched");
-            reply["name"] = object_info(created)["name"];
-            reply["next_step"] = "rename";
+            set_result(reply, "rejected", "rename editor is not bound to the new folder");
+            reply["editor_id"] = editor_id;
+            reply["folder_id"] = dest;
             return true;
         }
         if (!job->finished)
