@@ -196,6 +196,22 @@ void LLAppViewerListener::continueQuit(const LLSD& event)
     }
 
     const LLSD arguments = event.has("arguments") ? event["arguments"] : LLSD();
+    if (arguments.has("option"))
+    {
+        const S32 option = arguments["option"].asInteger();
+        bool valid_option = false;
+        if (prompt->getForm())
+        {
+            const LLSD form = prompt->getForm()->asLLSD();
+            valid_option = option >= 0 && option < form.size();
+        }
+        if (!valid_option)
+        {
+            response["result"] = "rejected";
+            response["reason"] = "option is out of range";
+            return;
+        }
+    }
     prompt->respond(notification_response_from_arguments(arguments, prompt));
     leapReleasePrompt(prompt->id());
     sQuit = QuitContinuation();

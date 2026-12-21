@@ -178,20 +178,20 @@ void LLNotificationsListener::respondWithReply(const LLSD& params) const
 {
     Response response(LLSD(), params);
     const LLUUID notification_id(params["uuid"].asUUID());
-    const std::string owner = leapPromptOwner(notification_id);
-    if (!owner.empty())
-    {
-        response["result"] = "rejected";
-        response["reason"] = "prompt owned by " + owner;
-        response["notification_uuid"] = notification_id;
-        return;
-    }
-
     LLNotificationPtr notification(mNotifications.find(notification_id));
     if (!notification)
     {
         response["result"] = "stale";
         response["reason"] = "notification is not open";
+        response["notification_uuid"] = notification_id;
+        return;
+    }
+
+    const std::string owner = leapPromptOwner(notification_id);
+    if (!owner.empty())
+    {
+        response["result"] = "rejected";
+        response["reason"] = "prompt owned by " + owner;
         response["notification_uuid"] = notification_id;
         return;
     }

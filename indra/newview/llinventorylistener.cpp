@@ -349,6 +349,18 @@ namespace
         return true;
     }
 
+    bool require_user_selection(LLEventAPI::Response& response, const uuid_vec_t& sources)
+    {
+        for (const LLUUID& id : sources)
+        {
+            if (!require_user_id(response, id, "selection"))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     bool require_default_list(LLEventAPI::Response& response, LLPanelMainInventory*& panel, LLInventoryPanel*& active)
     {
         panel = find_main_panel();
@@ -371,8 +383,23 @@ namespace
         return true;
     }
 
+    void clear_closed_continuation()
+    {
+        if (sContinuation.continuation_id.isNull())
+        {
+            return;
+        }
+        LLNotificationPtr note(LLNotifications::instance().find(sContinuation.notification_id));
+        if (!note)
+        {
+            leapReleasePrompt(sContinuation.notification_id);
+            sContinuation = Continuation();
+        }
+    }
+
     bool reject_open_continuation(LLEventAPI::Response& response)
     {
+        clear_closed_continuation();
         if (sContinuation.continuation_id.isNull())
         {
             return false;
@@ -1069,6 +1096,7 @@ namespace
 
     bool claim_continuation(LLNotificationPtr note, const std::string& stage, const uuid_vec_t& ids, const LLUUID& folder_id)
     {
+        clear_closed_continuation();
         if (sContinuation.continuation_id.notNull())
         {
             return false;
@@ -2101,11 +2129,16 @@ static void run_selection(LLSD const& data, bool replace, bool remove)
         if (remove)
         {
             LLFolderView* root = active->getRootFolder();
+            if (!root->getAllowMultiSelect())
+            {
+                set_result(reply, "rejected", "inventory list does not allow multi-select");
+                return true;
+            }
             for (const LLUUID& id : ids)
             {
                 if (LLFolderViewItem* item = active->getItemByID(id))
                 {
-                    root->removeFromSelectionList(item);
+                    root->changeSelection(item, false);
                 }
             }
         }
@@ -2231,6 +2264,13 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
         set_result(response, "unsupported", "Show Library is out of user Inventory scope");
         return;
     }
+    if (LLInventoryPanel* active = panel ? panel->getActivePanel() : nullptr)
+    {
+        if (!require_user_selection(response, selected_ids(active)))
+        {
+            return;
+        }
+    }
     const std::set<LLUUID> before = visible_notification_ids();
     std::string reason;
     if (!commit_named_action(panel, action_id, reason))
@@ -2277,6 +2317,7 @@ void LLInventoryListener::continueAction(LLSD const &data)
 {
     ResponsePtr response = std::make_shared<Response>(LLSD(), data);
     const LLUUID continuation_id(data["continuation_id"].asUUID());
+    clear_closed_continuation();
     if (sContinuation.continuation_id.isNull() || continuation_id != sContinuation.continuation_id)
     {
         set_result(*response, "stale", "continuation does not match");
@@ -2449,18 +2490,41 @@ void LLInventoryListener::renameObject(LLSD const &data)
             set_result(reply, "rejected", reason);
             return true;
         }
+        auto report_rename_stop = [&](const char* status, const std::string& reason)
+        {
+            reply["object_id"] = object_id;
+            reply["name"] = object_info(object_id)["name"];
+            if (job->rename_committed)
+            {
+                set_result(reply, "dispatched", "rename ran and the result is not yet visible");
+                return;
+            }
+            set_result(reply, status, reason);
+        };
         if (reject_open_continuation(reply))
         {
+            if (job->rename_committed)
+            {
+                report_rename_stop("dispatched", "");
+            }
             return true;
         }
         LLPanelMainInventory* panel = nullptr;
         LLInventoryPanel* active = nullptr;
         if (!require_default_list(reply, panel, active))
         {
+            if (job->rename_committed)
+            {
+                report_rename_stop("dispatched", "");
+            }
             return true;
         }
         if (!require_user_id(reply, object_id, "object_id"))
         {
+            if (job->rename_committed)
+            {
+                report_rename_stop("dispatched", "");
+            }
             return true;
         }
         LLFolderView* root = active->getRootFolder();
@@ -2473,8 +2537,7 @@ void LLInventoryListener::renameObject(LLSD const &data)
             }
             if (editor_id != object_id)
             {
-                set_result(reply, "rejected", "rename editor is bound to a different object");
-                reply["object_id"] = object_id;
+                report_rename_stop("rejected", "rename editor is bound to a different object");
                 reply["editor_id"] = editor_id;
                 return true;
             }
@@ -2513,15 +2576,14 @@ void LLInventoryListener::renameObject(LLSD const &data)
         {
             if (view_uuid(root->getRenameItem()) != object_id)
             {
-                set_result(reply, "rejected", "rename editor is bound to a different object");
-                reply["object_id"] = object_id;
+                report_rename_stop("rejected", "rename editor is bound to a different object");
                 reply["editor_id"] = view_uuid(root->getRenameItem());
                 return true;
             }
             root->setRenameText(name);
             if (root->getRenameText() != name)
             {
-                set_result(reply, "rejected", "editor truncated the name");
+                report_rename_stop("rejected", "editor truncated the name");
                 return true;
             }
             root->finishRenamingItem();
@@ -2575,18 +2637,40 @@ void LLInventoryListener::createFolder(LLSD const &data)
             set_result(reply, "rejected", reason);
             return true;
         }
+        auto report_create_stop = [&]()
+        {
+            if (job->created_id.notNull())
+            {
+                reply["created_id"] = job->created_id;
+                reply["name"] = object_info(job->created_id)["name"];
+                reply["next_step"] = "rename";
+            }
+            set_result(reply, "dispatched", "create ran and the result is not yet visible");
+        };
         if (reject_open_continuation(reply))
         {
+            if (job->created)
+            {
+                report_create_stop();
+            }
             return true;
         }
         LLPanelMainInventory* panel = nullptr;
         LLInventoryPanel* active = nullptr;
         if (!require_default_list(reply, panel, active))
         {
+            if (job->created)
+            {
+                report_create_stop();
+            }
             return true;
         }
         if (folder_id.notNull() && !require_user_id(reply, folder_id, "folder_id"))
         {
+            if (job->created)
+            {
+                report_create_stop();
+            }
             return true;
         }
         if (!job->created)
@@ -2673,7 +2757,7 @@ void LLInventoryListener::createFolder(LLSD const &data)
             }
             if (view_uuid(root->getRenameItem()) != created)
             {
-                set_result(reply, "rejected", "rename editor is not bound to the new folder");
+                report_create_stop();
                 reply["editor_id"] = view_uuid(root->getRenameItem());
                 reply["folder_id"] = dest;
                 return true;
@@ -2734,13 +2818,10 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
         set_result(response, "rejected", "no selection");
         return;
     }
-    for (const LLUUID& id : sources)
+    if (!require_user_selection(response, sources))
     {
-        if (!require_user_id(response, id, "selection"))
-        {
-            close_open_menu();
-            return;
-        }
+        close_open_menu();
+        return;
     }
     std::string reason;
     if (!prepare_rows_for_menu(active, sources, false, reason))
@@ -2823,7 +2904,8 @@ static void run_clipboard_write(LLSD const& data, const char* action_id, bool cu
 {
     ResponsePtr response = std::make_shared<LLEventAPI::Response>(LLSD(), data);
     auto wrote = std::make_shared<bool>(false);
-    wait_until(response, UI_WAIT_SECONDS, [action_id, cut, wrote](LLEventAPI::Response& reply)
+    auto bound = std::make_shared<uuid_vec_t>();
+    wait_until(response, UI_WAIT_SECONDS, [action_id, cut, wrote, bound](LLEventAPI::Response& reply)
     {
         if (*wrote)
         {
@@ -2839,12 +2921,26 @@ static void run_clipboard_write(LLSD const& data, const char* action_id, bool cu
         {
             return true;
         }
-        const uuid_vec_t sources = selected_ids(active);
-        if (sources.empty())
+        const uuid_vec_t current = selected_ids(active);
+        if (bound->empty())
         {
-            set_result(reply, "rejected", "no selection");
+            if (current.empty())
+            {
+                set_result(reply, "rejected", "no selection");
+                return true;
+            }
+            if (!require_user_selection(reply, current))
+            {
+                return true;
+            }
+            *bound = current;
+        }
+        else if (current != *bound)
+        {
+            set_result(reply, "stale", "selection changed");
             return true;
         }
+        const uuid_vec_t sources = *bound;
         std::string reason;
         if (!prepare_rows_for_menu(active, sources, false, reason))
         {
