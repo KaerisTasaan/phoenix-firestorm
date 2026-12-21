@@ -520,6 +520,67 @@ namespace
         return dynamic_cast<LLMenuGL*>(gMenuHolder->getVisibleMenu());
     }
 
+    LLMenuGL* menu_branch(LLMenuItemGL* item)
+    {
+        if (!item)
+        {
+            return nullptr;
+        }
+        if (LLMenuItemBranchGL* branch = dynamic_cast<LLMenuItemBranchGL*>(item))
+        {
+            return branch->getBranch();
+        }
+        if (LLContextMenuBranch* branch = dynamic_cast<LLContextMenuBranch*>(item))
+        {
+            return branch->getBranch();
+        }
+        return nullptr;
+    }
+
+    bool submenu_is_open(LLMenuItemGL* item, LLMenuGL* branch)
+    {
+        if (!item || !branch)
+        {
+            return false;
+        }
+        if (LLMenuItemBranchGL* menu_item_branch = dynamic_cast<LLMenuItemBranchGL*>(item))
+        {
+            return menu_item_branch->isOpen();
+        }
+        return branch->getVisible();
+    }
+
+    bool menu_contains_menu(LLMenuGL* root, LLMenuGL* target)
+    {
+        if (!root || !target)
+        {
+            return false;
+        }
+        if (root == target)
+        {
+            return true;
+        }
+        const U32 count = root->getItemCount();
+        for (U32 i = 0; i < count; ++i)
+        {
+            if (menu_contains_menu(menu_branch(root->getItem(static_cast<S32>(i))), target))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    LLMenuGL* bound_menu()
+    {
+        LLMenuGL* bound = dynamic_cast<LLMenuGL*>(sMenu.menu.get());
+        if (bound && bound->getVisible())
+        {
+            return bound;
+        }
+        return visible_menu();
+    }
+
     void collect_menu_actions(LLMenuGL* menu, LLSD& actions)
     {
         if (!menu)
@@ -539,12 +600,12 @@ namespace
             action["label"] = item->getLabel();
             action["enabled"] = item->getEnabled();
             action["checked"] = item->getValue().asBoolean();
-            LLMenuItemBranchGL* branch = dynamic_cast<LLMenuItemBranchGL*>(item);
+            LLMenuGL* branch = menu_branch(item);
             action["submenu"] = branch != nullptr;
-            if (branch && branch->isOpen())
+            if (submenu_is_open(item, branch))
             {
                 LLSD children = LLSD::emptyArray();
-                collect_menu_actions(branch->getBranch(), children);
+                collect_menu_actions(branch, children);
                 action["items"] = children;
             }
             actions.append(action);
@@ -565,13 +626,43 @@ namespace
         for (U32 i = 0; i < count; ++i)
         {
             LLMenuItemGL* item = menu->getItem(static_cast<S32>(i));
-            LLMenuItemBranchGL* branch = dynamic_cast<LLMenuItemBranchGL*>(item);
-            if (branch && branch->getBranch())
+            if (LLMenuGL* branch = menu_branch(item))
             {
-                if (LLMenuItemGL* found = find_menu_item(branch->getBranch(), action_id))
+                if (LLMenuItemGL* found = find_menu_item(branch, action_id))
                 {
                     return found;
                 }
+            }
+        }
+        return nullptr;
+    }
+
+    LLMenuItemGL* find_parent_branch(LLMenuGL* menu, const std::string& action_id)
+    {
+        if (!menu)
+        {
+            return nullptr;
+        }
+        const U32 count = menu->getItemCount();
+        for (U32 i = 0; i < count; ++i)
+        {
+            LLMenuItemGL* item = menu->getItem(static_cast<S32>(i));
+            LLMenuGL* branch = menu_branch(item);
+            if (!branch)
+            {
+                continue;
+            }
+            if (branch->getItem(action_id) || find_menu_item(branch, action_id))
+            {
+                if (branch->getItem(action_id))
+                {
+                    return item;
+                }
+                if (LLMenuItemGL* nested = find_parent_branch(branch, action_id))
+                {
+                    return nested;
+                }
+                return item;
             }
         }
         return nullptr;
@@ -583,8 +674,9 @@ namespace
         {
             return false;
         }
-        LLMenuGL* menu = visible_menu();
-        if (!menu || menu != sMenu.menu.get())
+        LLMenuGL* bound = dynamic_cast<LLMenuGL*>(sMenu.menu.get());
+        LLMenuGL* visible = visible_menu();
+        if (!bound || !bound->getVisible() || !visible || !menu_contains_menu(bound, visible))
         {
             return false;
         }
@@ -730,7 +822,8 @@ namespace
         state["view"] = !panel ? "closed"
             : panel->isSingleFolderMode() ? "single_folder"
             : "list";
-        state["filter"] = panel ? panel->getFilterText() : "";
+        LLInventoryPanel* filter_panel = panel ? panel->getActivePanel() : nullptr;
+        state["filter"] = filter_panel ? filter_panel->getFilter().getFilterSubStringOrig() : "";
         state["active_tab"] = active_tab_name(panel);
         LLSD tabs = LLSD::emptyArray();
         if (LLTabContainer* tab_container = filter_tabs(panel))
@@ -744,7 +837,7 @@ namespace
                 }
                 LLSD tab;
                 tab["name"] = tab_panel->getName();
-                tab["visible"] = tab_panel->getVisible();
+                tab["visible"] = tab_container->getTabVisibility(tab_panel);
                 tabs.append(tab);
             }
         }
@@ -769,7 +862,7 @@ namespace
         editor["target_id"] = (editor_open && root->getRenameItem()) ? view_uuid(root->getRenameItem()) : LLUUID::null;
         editor["text"] = editor_open ? root->getRenameText() : "";
         state["rename_editor"] = editor;
-        LLMenuGL* menu = visible_menu();
+        LLMenuGL* menu = bound_menu();
         LLSD menu_state;
         menu_state["open"] = menu != nullptr;
         menu_state["token"] = sMenu.token;
@@ -892,12 +985,25 @@ namespace
 
     bool commit_named_action(LLPanelMainInventory* panel, const std::string& action_id, std::string& reason)
     {
-        LLMenuGL* menu = visible_menu();
+        LLMenuGL* menu = bound_menu();
         LLMenuItemGL* item = find_menu_item(menu, action_id);
         if (!item)
         {
             reason = "menu item is missing";
             return false;
+        }
+        if (!item->getVisible())
+        {
+            if (LLMenuItemGL* parent = find_parent_branch(menu, action_id))
+            {
+                parent->onCommit();
+                item = find_menu_item(bound_menu(), action_id);
+            }
+            if (!item)
+            {
+                reason = "menu item is missing";
+                return false;
+            }
         }
         if (!item->getVisible() || !item->getEnabled())
         {
@@ -916,6 +1022,39 @@ namespace
         }
         close_open_menu();
         return open_context_menu_now(panel, active, reason);
+    }
+
+    bool commit_cut_with_one_reopen(LLPanelMainInventory* panel, LLInventoryPanel* active, std::string& reason, LLSD& actions)
+    {
+        actions = LLSD::emptyArray();
+        if (!ensure_context_menu(panel, active, reason))
+        {
+            return false;
+        }
+        if (commit_named_action(panel, "Cut", reason))
+        {
+            return true;
+        }
+        if (reason != "menu item is disabled")
+        {
+            return false;
+        }
+        close_open_menu();
+        if (!open_context_menu_now(panel, active, reason))
+        {
+            return false;
+        }
+        if (commit_named_action(panel, "Cut", reason))
+        {
+            return true;
+        }
+        if (reason == "menu item is disabled")
+        {
+            collect_menu_actions(bound_menu(), actions);
+            close_open_menu();
+            reason = "Cut is disabled";
+        }
+        return false;
     }
 
     void claim_continuation(LLNotificationPtr note, const std::string& stage, const uuid_vec_t& ids, const LLUUID& folder_id)
@@ -1730,7 +1869,7 @@ void LLInventoryListener::setFilter(LLSD const &data)
     {
         response["message"] = INCOMPLETE_LIST_MESSAGE;
     }
-    response["filter"] = panel->getFilterText();
+    response["filter"] = active ? active->getFilter().getFilterSubStringOrig() : "";
     response["active_tab"] = active_tab_name(panel);
 }
 
@@ -1755,7 +1894,12 @@ void LLInventoryListener::setTab(LLSD const &data)
             return true;
         }
         LLPanel* target = tabs->getPanelByName(panel_name);
-        if (!target || !target->getVisible())
+        if (!target)
+        {
+            set_result(reply, "rejected", "tab is unknown");
+            return true;
+        }
+        if (!tabs->getTabVisibility(target))
         {
             const char* show_item = show_tab_item(panel_name);
             if (!show_item)
@@ -1776,7 +1920,7 @@ void LLInventoryListener::setTab(LLSD const &data)
                 *showed = true;
             }
             target = tabs->getPanelByName(panel_name);
-            if (!target || !target->getVisible())
+            if (!target || !tabs->getTabVisibility(target))
             {
                 return false;
             }
@@ -1788,7 +1932,8 @@ void LLInventoryListener::setTab(LLSD const &data)
         }
         set_result(reply, "completed");
         reply["active_tab"] = active_tab_name(panel);
-        reply["filter"] = panel->getFilterText();
+        LLInventoryPanel* filter_panel = panel->getActivePanel();
+        reply["filter"] = filter_panel ? filter_panel->getFilter().getFilterSubStringOrig() : "";
         return true;
     }, [showed](Response& reply)
     {
@@ -1865,12 +2010,12 @@ void LLInventoryListener::setSort(LLSD const &data)
         {
             return false;
         }
-        LLMenuItemGL* sorting = find_menu_item(visible_menu(), "sorting_menu");
+        LLMenuItemGL* sorting = find_menu_item(bound_menu(), "sorting_menu");
         if (!sorting)
         {
-            sorting = find_menu_item(visible_menu(), "Sorting");
+            sorting = find_menu_item(bound_menu(), "Sorting");
         }
-        if (sorting)
+        if (sorting && menu_branch(sorting))
         {
             sorting->onCommit();
         }
@@ -2034,7 +2179,7 @@ void LLInventoryListener::openMenu(LLSD const &data)
         reply["menu_token"] = sMenu.token;
         reply["menu"] = sMenu.kind;
         LLSD actions = LLSD::emptyArray();
-        collect_menu_actions(visible_menu(), actions);
+        collect_menu_actions(bound_menu(), actions);
         reply["actions"] = actions;
         return true;
     });
@@ -2051,7 +2196,7 @@ void LLInventoryListener::getContextActions(LLSD const &data)
         return;
     }
     LLSD actions = LLSD::emptyArray();
-    collect_menu_actions(visible_menu(), actions);
+    collect_menu_actions(bound_menu(), actions);
     const bool incomplete = panel && panel->getActivePanel() && !filter_layout_ready(panel->getActivePanel());
     set_result(response, incomplete ? "incomplete" : "completed");
     if (incomplete)
@@ -2090,8 +2235,8 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
     {
         return;
     }
-    LLMenuItemGL* item = find_menu_item(visible_menu(), action_id);
-    if (item && dynamic_cast<LLMenuItemBranchGL*>(item))
+    LLMenuItemGL* item = find_menu_item(bound_menu(), action_id);
+    if (item && menu_branch(item))
     {
         set_result(response, "completed");
         response["action_id"] = action_id;
@@ -2596,13 +2741,18 @@ void LLInventoryListener::moveObjects(LLSD const &data)
                 set_result(reply, "rejected", reason);
                 return true;
             }
-            if (!ensure_context_menu(panel, active, reason) || !commit_named_action(panel, "Cut", reason))
+            LLSD cut_actions = LLSD::emptyArray();
+            if (!commit_cut_with_one_reopen(panel, active, reason, cut_actions))
             {
                 if (waitable_row_reason(reason))
                 {
                     return false;
                 }
-                set_result(reply, "rejected", reason);
+                set_result(reply, reason == "selection changed" ? "stale" : "rejected", reason);
+                if (reason == "Cut is disabled")
+                {
+                    reply["actions"] = cut_actions;
+                }
                 return true;
             }
             job->cut = true;
@@ -2726,7 +2876,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
         if (!commit_named_action(panel, "Delete", reason))
         {
             LLSD actions = LLSD::emptyArray();
-            collect_menu_actions(visible_menu(), actions);
+            collect_menu_actions(bound_menu(), actions);
             close_open_menu();
             if (reason == "menu item is disabled")
             {
@@ -2796,13 +2946,21 @@ static void run_clipboard_write(LLSD const& data, const char* action_id, bool cu
             set_result(reply, "rejected", reason);
             return true;
         }
-        if (!ensure_context_menu(panel, active, reason) || !commit_named_action(panel, action_id, reason))
+        LLSD cut_actions = LLSD::emptyArray();
+        const bool committed = cut
+            ? commit_cut_with_one_reopen(panel, active, reason, cut_actions)
+            : (ensure_context_menu(panel, active, reason) && commit_named_action(panel, action_id, reason));
+        if (!committed)
         {
             if (waitable_row_reason(reason))
             {
                 return false;
             }
             set_result(reply, reason == "selection changed" ? "stale" : "rejected", reason);
+            if (reason == "Cut is disabled")
+            {
+                reply["actions"] = cut_actions;
+            }
             return true;
         }
         *wrote = true;
