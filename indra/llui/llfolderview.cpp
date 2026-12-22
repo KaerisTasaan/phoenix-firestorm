@@ -745,6 +745,25 @@ void LLFolderView::draw()
     mDragAndDropThisFrame = false;
 }
 
+// <FS>
+const std::string LLFolderView::getRenameText() const
+{
+    if (!mRenamer)
+    {
+        return std::string();
+    }
+    return mRenamer->getText();
+}
+
+void LLFolderView::setRenameText(const std::string& text)
+{
+    if (mRenamer)
+    {
+        mRenamer->setText(text);
+    }
+}
+// </FS>
+
 void LLFolderView::finishRenamingItem( void )
 {
     if(!mRenamer)

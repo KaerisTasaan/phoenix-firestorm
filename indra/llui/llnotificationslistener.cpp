@@ -28,6 +28,7 @@
 
 #include "linden_common.h"
 #include "llnotificationslistener.h"
+#include "llleapownedprompts.h"
 #include "llnotifications.h"
 #include "llnotificationtemplate.h"
 #include "llsd.h"
@@ -54,6 +55,11 @@ LLNotificationsListener::LLNotificationsListener(LLNotifications & notifications
         "Respond to notification [\"uuid\"] with data in [\"response\"]",
         &LLNotificationsListener::respond,
         LLSD().with("uuid", LLSD()));
+    add("respondWithReply",
+        "Respond to notification [\"uuid\"] with data in [\"response\"] and send a reply.\n"
+        "Refuse a prompt owned by inventory or quit.",
+        &LLNotificationsListener::respondWithReply,
+        LLSD().with("uuid", LLSD()).with("reply", LLSD()));
     add("cancel",
         "Cancel notification [\"uuid\"]",
         &LLNotificationsListener::cancel,
@@ -155,16 +161,44 @@ void LLNotificationsListener::listChannelNotifications(const LLSD& params) const
         channel->forEachNotification(func);
         response["notifications"] = notifications;
     }
+    response["result"] = "completed";
     LLEventPumps::instance().obtain(params["reply"]).post(response);
 }
 
 void LLNotificationsListener::respond(const LLSD& params) const
 {
     LLNotificationPtr notification(mNotifications.find(params["uuid"]));
-    if (notification)
+    if (notification && leapPromptOwner(notification->id()).empty())
     {
         notification->respond(params["response"]);
     }
+}
+
+void LLNotificationsListener::respondWithReply(const LLSD& params) const
+{
+    Response response(LLSD(), params);
+    const LLUUID notification_id(params["uuid"].asUUID());
+    LLNotificationPtr notification(mNotifications.find(notification_id));
+    if (!notification)
+    {
+        response["result"] = "stale";
+        response["reason"] = "notification is not open";
+        response["notification_uuid"] = notification_id;
+        return;
+    }
+
+    const std::string owner = leapPromptOwner(notification_id);
+    if (!owner.empty())
+    {
+        response["result"] = "rejected";
+        response["reason"] = "prompt owned by " + owner;
+        response["notification_uuid"] = notification_id;
+        return;
+    }
+
+    notification->respond(params["response"]);
+    response["result"] = "completed";
+    response["notification_uuid"] = notification_id;
 }
 
 void LLNotificationsListener::cancel(const LLSD& params) const
@@ -305,6 +339,10 @@ bool LLNotificationsListener::Forwarder::handle(const LLSD& notification) const
     // Are we also being asked to auto-respond?
     if (mRespond)
     {
+        if (!leapPromptOwner(note->id()).empty() || !leapExpectedOwner().empty())
+        {
+            return false;
+        }
         LL_INFOS("LLNotificationsListener") << "should respond" << LL_ENDL;
         note->respond(LLSD::emptyMap());
         // Did that succeed in removing the notification? Only cancel() if

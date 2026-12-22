@@ -1,76 +1,84 @@
-# UI inventory MCP stage 1 contract
+# UI inventory LEAP contract
 
-This file records the contract that the current viewer code implements.
+This file records the LEAP contract that the current viewer code implements.
 
-The viewer listener registers nine LEAP operations:
+## Shipped reads
 
-- `getUIState`
-- `expandFolder`
-- `collapseFolder`
-- `selectObject`
-- `setFilter`
-- `setSort`
-- `setViewMode`
-- `getContextActions`
-- `resolveLink`
+These commands keep the shipped payload and reply shape:
 
-`getUIState` returns the bounded visible-row page.
+- `getItemsInfo`
+- `getDirectDescendants`
+- `getFolderTypeNames`
+- `getAssetTypeNames`
+- `getBasicFolderID`
+- `collectDescendantsIf`
 
-## State result
+## Scoped inventory commands
 
-`getUIState`, `expandFolder`, `collapseFolder`, `selectObject`, `setFilter`, `setSort`, and `setViewMode` return the active-panel state from `getInventoryMCPState`.
+Pump `LLInventory`:
 
-The state object includes:
+- `openPanel`
+- `getUIState` with `max_rows`
+- `getRoot`
+- `getUserItemsInfo` with `item_ids`
+- `getUserDirectDescendants` with `folder_id`, optional `limit`, optional `cursor`
+- `expandFolder`, `collapseFolder` with `folder_id`
+- `setFilter` with `filter`
+- `setTab` with `tab`
+- `getLoadState` with optional `folder_id` and `item_id`
+- `setSort` with `sort_by`, `folders_always_by_name`, `system_folders_to_top`
+- `selectObjects`, `addToSelection`, `removeFromSelection` with `object_ids`
+- `openMenu` with optional `menu`
+- `getContextActions` with `menu_token`
+- `invokeContextAction` with `menu_token`, `action_id`, optional `arguments`
+- `closeMenu` with optional `menu_token`
+- `continueAction` with `continuation_id`, optional `arguments`
+- `renameObject` with `object_id`, `name`, optional `arguments`
+- `createFolder` with `name`, optional `folder_id`, optional `arguments`
+- `deleteSelection` with optional `arguments`
+- `copySelection`, `cutSelection`
+- `pasteInto`, `pasteLinkInto` with `folder_id`
+- `protectFolder`, `unprotectFolder` with `folder_id`
+- `getPermissions` with `object_id`
+- `resolveLink` with `object_id`
 
-- `panel_token`
-- `session_id`
-- `ui_state_version`
-- `view_mode`: `list`, `gallery`, or `combination`
-- `filter`
-- `available`
-- `sort_order`
-- `selected`
-- `rows`
-- `returned_count`
-- `complete`
-- `truncated`
-- `limited`
-- `next_cursor`
-- `limit_reason`
+Scoped commands reject a Library UUID. Shipped reads stay unscoped.
 
-Each row includes `id`, `parent_id`, `name`, `kind`, `visible`, and `expanded`.
+## Session commands
 
-`getUIState` accepts optional `max_rows`. The default page size is 100.
+- Pump `LLPanelLogin`: `commitLogin`
+- Pump `LLStartUp`: `getStartupState`, `waitReady` with optional `timeout_seconds`
+- Pump `LLAppViewer`: `userQuit`, `continueQuit` with `continuation_id`. Shipped `requestQuit` and `forceQuit` stay. `continueQuit` rejects a missing `continuation_id` and an out-of-range `option`, and keeps the continuation.
+- Pump `LLAgent`: `setAutorespond` with `enabled`, `setUnavailable` with `enabled`, `setAutorespondReply` with `message`. Each command rejects a viewer that is not ready. `setAutorespond` and `setUnavailable` reject a missing `enabled`. `setAutorespondReply` rejects a missing `message`. While Unavailable is on, an incoming IM uses the Unavailable reply.
+- Pump `LLNotifications`: `listChannelNotifications` with `channel`, `respondWithReply` with `uuid`. `respond`, `respondWithReply`, and a `forward` listener with `respond` set refuse a prompt owned by inventory or quit. A `forward` listener with `respond` set also leaves a new prompt open while inventory or quit is claiming it. `respondWithReply` returns `stale` when the notification is not open.
 
-When the active panel is absent, `available` is `false` and `rows` is empty.
+## Reply result
 
-## Context actions and links
+Every new command reply carries `result`:
 
-`getContextActions` accepts `object_id`. It returns action IDs, labels, and availability for `open`, `rename`, `move`, `copy`, and `delete`.
+- `completed`
+- `completed_partial`
+- `incomplete`
+- `dispatched`
+- `rejected`
+- `awaiting_input`
+- `unsupported`
+- `stale`
 
-`resolveLink` accepts `object_id`. It follows at most eight links.
+An `awaiting_input` reply holds `continuation_id` and the notification UUID.
+
+`continueAction` binds the live notification, stage, default list panel, tab, relevant UUIDs, and clipboard generation and mode when the stage is paste. It rechecks those facts before the answer. A mismatch returns `stale` and keeps the continuation while the prompt stays open. An answer that selects no prompt button returns `rejected` and keeps the continuation. After a paste answer that proceeds, the reply uses the same paste observation as a paste with no prompt.
+
+Paste uses this message: Paste complete but may be partial, inspect results to check outcome.
+
+A delete answer that does not proceed returns `completed` with reason `delete cancelled` and does not wait for the items to leave the folder. A cut answer that does not proceed returns `completed` with reason `cut cancelled`. A rename answer that does not proceed returns `completed` with reason `rename cancelled`. A paste answer that does not proceed returns `completed` with reason `paste cancelled`. Any other prompt answer that does not proceed returns `completed` with reason `action cancelled`. Select and add open ancestor folders in the default list. Remove does not open ancestor folders. A row that is still out of view waits for layout.
+
+A disabled menu item returns `rejected` and the action list. The command opens the menu once. The caller reads `enabled` on that list and decides the next command.
+
+A list or menu read while load is unfinished uses this message: List may be incomplete, inspect load state.
 
 ## Bounds
 
-The viewer constants in `llinventorymcpcontract.h` define the shared defaults:
-
-- 100 rows per page
-- 500 returned objects
-- folder depth 32
-- traversal work 5000
-- response size 1 MiB
+- 100 rows per UI state page
+- 100 children per descendant page
 - link depth 8
-
-## MCP names
-
-`firestorm-inventory-mcp` exposes:
-
-- `inventory.get_ui_state`
-- `inventory.expand_folder`
-- `inventory.collapse_folder`
-- `inventory.select_object`
-- `inventory.set_filter`
-- `inventory.set_sort`
-- `inventory.set_view_mode`
-- `inventory.get_context_actions`
-- `inventory.resolve_link`

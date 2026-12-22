@@ -23,7 +23,7 @@ Related forks:
 - `master` is the original Firestorm line. It can advance.
 - `fork` starts at `Firestorm_Release_7.2.5.81788` and holds all KaerisTasaan work.
 
-This `fork` branch adds the LEAP operations `getUIState`, `expandFolder`, `collapseFolder`, `selectObject`, `setFilter`, `setSort`, `setViewMode`, `getContextActions`, and `resolveLink`. See [docs/ui-inventory-mcp/README.md](docs/ui-inventory-mcp/README.md).
+This `fork` branch adds the LEAP inventory, login, quit, and session commands. The command list is in [docs/ui-inventory-mcp/stage-1-readonly-contract.md](docs/ui-inventory-mcp/stage-1-readonly-contract.md).
 
 `.cursor/install.sh` clones the Autobuild and build-variables forks and builds the current `fork` checkout with `ReleaseFS_open`, AVX2, the Second Life grid, and channel `Firestorm-Releasex64`.
 

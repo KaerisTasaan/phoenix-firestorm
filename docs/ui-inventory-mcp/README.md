@@ -1,47 +1,30 @@
-# UI inventory MCP
+# UI inventory LEAP
 
 This directory records the public inventory LEAP work on this Firestorm fork.
 
 ## Purpose
 
-The inventory MCP reads the active Firestorm inventory panel through LEAP. It can also change panel view state: expand, collapse, select, filter, sort, and view mode.
+LEAP drives the default Firestorm inventory floater. A caller opens the panel, reads user Inventory, and runs list actions through the live viewer UI.
 
-LEAP gives a local process structured panel state. A caller can read one page of the active panel and change that panel view. Screenshot and click control of the same panel stays outside this viewer API.
+The caller supplies inventory IDs and names. The viewer finds the live list row and opens the same menu a click would open.
 
 ## Related forks
 
-- [KaerisTasaan/phoenix-firestorm `fork`](https://github.com/KaerisTasaan/phoenix-firestorm/tree/fork) holds the viewer inventory LEAP operations. The release tag can start a LEAP plugin. The nine inventory operations live on `fork` commits above that tag.
-- [KaerisTasaan/outleap `fork`](https://github.com/KaerisTasaan/outleap/tree/fork) holds `outleap-agent` and `firestorm-inventory-mcp`. The viewer starts the agent with `--leap`. The MCP then talks to that local agent.
+- [KaerisTasaan/phoenix-firestorm `fork`](https://github.com/KaerisTasaan/phoenix-firestorm/tree/fork) holds the viewer inventory LEAP operations.
+- Outleap holds the typed LEAP wrappers and the MCP server that calls those wrappers.
 - [KaerisTasaan/fs-build-variables `fork`](https://github.com/KaerisTasaan/fs-build-variables/tree/fork) pins the Linux compiler and channel variables for a repeatable build of this release.
-- [KaerisTasaan/autobuild `fork`](https://github.com/KaerisTasaan/autobuild/tree/fork) is the KaerisTasaan Autobuild tree. The Cloud install uses Autobuild `main` at the stage 0b pin, because that pin already compiled this release.
+- [KaerisTasaan/autobuild `fork`](https://github.com/KaerisTasaan/autobuild/tree/fork) is the KaerisTasaan Autobuild tree.
 
 ## Current code location
 
-`fork` starts at `Firestorm_Release_7.2.5.81788`. Inventory work stays on that release line so the viewer API matches that version.
+`LLInventoryListener` registers the shipped read commands and the scoped inventory commands listed in [stage-1-readonly-contract.md](stage-1-readonly-contract.md).
 
-`.cursor/install.sh` builds the current `fork` checkout. The package then contains `LLInventoryListener`.
+Session commands live on `LLPanelLogin`, `LLStartUp`, `LLAppViewer`, `LLAgent`, and `LLNotifications`.
 
-`LLInventoryListener` registers these operations:
-
-- `getUIState`
-- `expandFolder`
-- `collapseFolder`
-- `selectObject`
-- `setFilter`
-- `setSort`
-- `setViewMode`
-- `getContextActions`
-- `resolveLink`
-
-`getUIState` returns a bounded visible-row page. A caller can read one page of the active panel.
-The row walk starts at the first visible child of the inventory root.
+Firestorm C++ has no MCP types, files, or method names.
 
 The default `LeapCommand` starts `'/usr/local/bin/outleap-agent'`.
 The default `FSAutorespondMode` is on.
-
-See [stage-1-readonly-contract.md](stage-1-readonly-contract.md) for the operation list that matches the viewer code.
-
-The MCP tools on the Outleap `fork` map to the nine viewer operations above.
 
 ## Build baseline
 

@@ -266,6 +266,15 @@ public:
 
     void finishRenamingItem( void );
 
+    // <FS>
+    // Rename editor accessors. The editor fields stay protected so a
+    // caller can bind the live editor without changing the rename path.
+    LLFolderViewItem* getRenameItem() const { return mRenameItem; }
+    LLLineEditor* getRenamer() const { return mRenamer; }
+    const std::string getRenameText() const;
+    void setRenameText(const std::string& text);
+    // </FS>
+
     // Note: We may eventually have to move that method up the hierarchy to LLFolderViewItem.
     LLHandle<LLFolderView>  getHandle() const { return getDerivedHandle<LLFolderView>(); }
 

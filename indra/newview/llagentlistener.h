@@ -70,6 +70,11 @@ private:
     void getNearbyObjectsList(LLSD const& event_data);
     void getAttachedObjectsList(LLSD const& event_data);
     void getAgentScreenPos(LLSD const& event_data);
+    // <FS>
+    void setAutorespond(LLSD const& event_data);
+    void setUnavailable(LLSD const& event_data);
+    void setAutorespondReply(LLSD const& event_data);
+    // </FS>
 
     LLViewerObject * findObjectClosestTo( const LLVector3 & position, bool sit_target = false ) const;
 

@@ -31,6 +31,7 @@
 #include "llagentlistener.h"
 
 #include "llagent.h"
+#include "llstartup.h"
 #include "llagentcamera.h"
 #include "llavatarname.h"
 #include "llavatarnamecache.h"
@@ -39,6 +40,8 @@
 #include "llinventorymodel.h"
 #include "llslurl.h"
 #include "llurldispatcher.h"
+#include "llnotificationsutil.h"
+#include "lltrans.h"
 #include "llviewercontrol.h"
 #include "llviewernetwork.h"
 #include "llviewerobject.h"
@@ -133,6 +136,20 @@ LLAgentListener::LLAgentListener(LLAgent &agent)
         "[\"obj_uuid\"]: id of object to look at, use this or [\"position\"] to indicate the target\n"
         "[\"position\"]: region position {x, y, z} where to find closest object or avatar to look at",
         &LLAgentListener::lookAt);
+    // <FS>
+    add("setAutorespond",
+        "Set the Autorespond check. [\"enabled\"] is required. Return the live autorespond value.",
+        &LLAgentListener::setAutorespond,
+        llsd::map("reply", LLSD()));
+    add("setUnavailable",
+        "Set the Unavailable check. [\"enabled\"] is required. Return the live unavailable value.",
+        &LLAgentListener::setUnavailable,
+        llsd::map("reply", LLSD()));
+    add("setAutorespondReply",
+        "Set the Autorespond reply text. [\"message\"] is required. Return the live message.",
+        &LLAgentListener::setAutorespondReply,
+        llsd::map("reply", LLSD()));
+    // </FS>
     add("getGroups",
         "Send information about the agent's groups on [\"reply\"]:\n"
         "[\"groups\"]: array of group information\n"
@@ -873,3 +890,102 @@ void LLAgentListener::getAgentScreenPos(LLSD const& event_data)
     response["x"] = screen_pos.mX;
     response["y"] = screen_pos.mY;
 }
+
+// <FS>
+namespace
+{
+    bool reject_until_ready(LLEventAPI::Response& response)
+    {
+        if (LLStartUp::getStartupState() == STATE_STARTED)
+        {
+            return false;
+        }
+        response["result"] = "rejected";
+        response["reason"] = "viewer is not ready";
+        response["startup_state"] = LLStartUp::getStartupStateString();
+        return true;
+    }
+
+    bool read_enabled(const LLSD& event_data, LLEventAPI::Response& response, bool& enabled)
+    {
+        if (!event_data.has("enabled") || !event_data["enabled"].isBoolean())
+        {
+            response["result"] = "rejected";
+            response["reason"] = "enabled is missing";
+            return false;
+        }
+        enabled = event_data["enabled"].asBoolean();
+        return true;
+    }
+}
+
+void LLAgentListener::setAutorespond(LLSD const& event_data)
+{
+    Response response(LLSD(), event_data);
+    if (reject_until_ready(response))
+    {
+        return;
+    }
+    bool enabled = false;
+    if (!read_enabled(event_data, response, enabled))
+    {
+        return;
+    }
+    if (enabled != mAgent.getAutorespond())
+    {
+        mAgent.selectAutorespond(enabled);
+        if (enabled)
+        {
+            LLNotificationsUtil::add("AutorespondModeSet");
+        }
+    }
+    response["result"] = "completed";
+    response["autorespond"] = mAgent.getAutorespond();
+}
+
+void LLAgentListener::setUnavailable(LLSD const& event_data)
+{
+    Response response(LLSD(), event_data);
+    if (reject_until_ready(response))
+    {
+        return;
+    }
+    bool enabled = false;
+    if (!read_enabled(event_data, response, enabled))
+    {
+        return;
+    }
+    if (enabled != mAgent.isDoNotDisturb())
+    {
+        mAgent.setDoNotDisturb(enabled);
+        if (enabled)
+        {
+            LLNotificationsUtil::add("DoNotDisturbModeSet");
+        }
+    }
+    response["result"] = "completed";
+    response["unavailable"] = mAgent.isDoNotDisturb();
+}
+
+void LLAgentListener::setAutorespondReply(LLSD const& event_data)
+{
+    Response response(LLSD(), event_data);
+    if (reject_until_ready(response))
+    {
+        return;
+    }
+    if (!event_data.has("message") || !event_data["message"].isString())
+    {
+        response["result"] = "rejected";
+        response["reason"] = "message is missing";
+        return;
+    }
+    const std::string message = event_data["message"].asString();
+    gSavedPerAccountSettings.setString("FSAutorespondModeResponse", message);
+    gSavedPerAccountSettings.setBOOL(
+        "FSAutoResponseChanged",
+        message != LLTrans::getString("AutoResponseModeDefault"));
+    response["result"] = "completed";
+    response["message"] = gSavedPerAccountSettings.getString("FSAutorespondModeResponse");
+}
+// </FS>

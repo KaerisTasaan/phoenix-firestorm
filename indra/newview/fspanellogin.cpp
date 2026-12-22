@@ -231,6 +231,8 @@ FSPanelLogin::FSPanelLogin(const LLRect &rect,
     updateLocationSelectorsVisibility(); // separate so that it can be called from preferences
     favorites_combo->setFocusLostCallback(boost::bind(&FSPanelLogin::onLocationSLURL, this));
 
+    mListener = std::make_unique<LLPanelLoginListener>(this);
+
     LLComboBox* server_choice_combo = getChild<LLComboBox>("server_combo");
     server_choice_combo->setCommitCallback(boost::bind(&FSPanelLogin::onSelectServer, this));
 #ifdef OPENSIM
@@ -402,6 +404,8 @@ void FSPanelLogin::addFavoritesToStartLocation()
 
 FSPanelLogin::~FSPanelLogin()
 {
+    mListener.reset();
+
     if (mGridListChangedCallbackConnection.connected())
     {
         mGridListChangedCallbackConnection.disconnect();
