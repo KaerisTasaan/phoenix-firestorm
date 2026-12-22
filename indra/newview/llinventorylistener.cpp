@@ -1198,6 +1198,36 @@ namespace
         response["prompt"] = notification_snapshot(note);
     }
 
+    bool paste_stage_name(const std::string& stage)
+    {
+        return stage == "Paste" || stage == "Paste As Link" || stage == "paste" || stage == "paste_link";
+    }
+
+    void report_declined(LLEventAPI::Response& response, const std::string& stage)
+    {
+        if (paste_stage_name(stage))
+        {
+            set_result(response, "completed", "paste cancelled");
+            return;
+        }
+        if (stage == "Cut")
+        {
+            set_result(response, "completed", "cut cancelled");
+            return;
+        }
+        if (stage == "Rename")
+        {
+            set_result(response, "completed", "rename cancelled");
+            return;
+        }
+        if (stage == "Delete")
+        {
+            set_result(response, "completed", "delete cancelled");
+            return;
+        }
+        set_result(response, "completed", "action cancelled");
+    }
+
     bool maybe_answer_prompt(LLEventAPI::Response& response,
                              const std::set<LLUUID>& before,
                              const LLSD& arguments,
@@ -1225,9 +1255,15 @@ namespace
                 fill_awaiting(response, note);
                 return true;
             }
+            const bool accepted = answer_accepts(answer, note);
             note->respond(answer);
             leapReleasePrompt(note->id());
             sContinuation = Continuation();
+            if (!accepted)
+            {
+                report_declined(response, stage);
+                return true;
+            }
             return false;
         }
         fill_awaiting(response, note);
@@ -2034,6 +2070,11 @@ void LLInventoryListener::setTab(LLSD const &data)
                 close_open_menu();
                 if (!open_gear_menu_now(panel, reason) || !commit_named_action(panel, show_item, reason))
                 {
+                    if (reason == "menu item is disabled")
+                    {
+                        report_menu_actions(reply);
+                    }
+                    close_open_menu();
                     set_result(reply, "rejected", reason);
                     return true;
                 }
@@ -2159,6 +2200,10 @@ void LLInventoryListener::setSort(LLSD const &data)
         {
             if (!commit_sort_item(want_date ? "sort_by_recent" : "sort_by_name", reason))
             {
+                if (reason == "menu item is disabled")
+                {
+                    report_menu_actions(response);
+                }
                 set_result(response, "rejected", reason);
                 close_open_menu();
                 return;
@@ -2174,6 +2219,10 @@ void LLInventoryListener::setSort(LLSD const &data)
         {
             if (!commit_sort_item("sort_folders_by_name", reason))
             {
+                if (reason == "menu item is disabled")
+                {
+                    report_menu_actions(response);
+                }
                 set_result(response, "rejected", reason);
                 close_open_menu();
                 return;
@@ -2189,6 +2238,10 @@ void LLInventoryListener::setSort(LLSD const &data)
         {
             if (!commit_sort_item("sort_system_folders_to_top", reason))
             {
+                if (reason == "menu item is disabled")
+                {
+                    report_menu_actions(response);
+                }
                 set_result(response, "rejected", reason);
                 close_open_menu();
                 return;
@@ -2464,8 +2517,7 @@ void LLInventoryListener::continueAction(LLSD const &data)
         set_result(*response, "stale", "folder changed");
         return;
     }
-    const bool paste_stage = sContinuation.stage == "Paste" || sContinuation.stage == "Paste As Link"
-        || sContinuation.stage == "paste" || sContinuation.stage == "paste_link";
+    const bool paste_stage = paste_stage_name(sContinuation.stage);
     if (!sContinuation.object_ids.empty() && selected_ids(active) != sContinuation.object_ids && !paste_stage)
     {
         set_result(*response, "stale", "selection changed");
@@ -2503,7 +2555,7 @@ void LLInventoryListener::continueAction(LLSD const &data)
     {
         if (!accepted)
         {
-            set_result(*response, "completed");
+            report_declined(*response, stage);
             return;
         }
         if (folder_id.notNull())
@@ -2517,18 +2569,13 @@ void LLInventoryListener::continueAction(LLSD const &data)
     }
     if (stage == "Delete" && !accepted)
     {
-        set_result(*response, "completed", "delete cancelled");
+        report_declined(*response, stage);
         (*response)["selection"] = ids_as_llsd(sources);
         return;
     }
-    if (stage == "Cut" && !accepted)
+    if (!accepted)
     {
-        set_result(*response, "completed", "cut cancelled");
-        return;
-    }
-    if (stage == "Rename" && !accepted)
-    {
-        set_result(*response, "completed", "rename cancelled");
+        report_declined(*response, stage);
         return;
     }
     if (stage == "Rename")
