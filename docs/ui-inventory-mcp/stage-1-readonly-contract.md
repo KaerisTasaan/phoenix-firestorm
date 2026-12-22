@@ -49,7 +49,7 @@ Scoped commands reject a Library UUID. Shipped reads stay unscoped.
 - Pump `LLPanelLogin`: `commitLogin`
 - Pump `LLStartUp`: `getStartupState`, `waitReady` with optional `timeout_seconds`
 - Pump `LLAppViewer`: `userQuit`, `continueQuit` with `continuation_id`. Shipped `requestQuit` and `forceQuit` stay. `continueQuit` rejects a missing `continuation_id` and an out-of-range `option`, and keeps the continuation.
-- Pump `LLAgent`: `applySessionDefaults`
+- Pump `LLAgent`: `setAutorespond` with `enabled`, `setUnavailable` with `enabled`, `setAutorespondReply` with `message`. Each command rejects a viewer that is not ready. `setAutorespond` and `setUnavailable` reject a missing `enabled`. `setAutorespondReply` rejects a missing `message`. While Unavailable is on, an incoming IM uses the Unavailable reply.
 - Pump `LLNotifications`: `listChannelNotifications` with `channel`, `respondWithReply` with `uuid`. `respond`, `respondWithReply`, and a `forward` listener with `respond` set refuse a prompt owned by inventory or quit. A `forward` listener with `respond` set also leaves a new prompt open while inventory or quit is claiming it. `respondWithReply` returns `stale` when the notification is not open.
 
 ## Reply result
