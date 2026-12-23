@@ -223,6 +223,7 @@ void LLFloaterLinkReplace::onStartClicked()
     {
         if(target_item && target_item->isWearableType() && source_item->getWearableType() == target_item->getWearableType())
         {
+            mConfirmRevision = mInputRevision;
             LLNotifications::instance().forceResponse(params, 0);
         }
         else
@@ -236,6 +237,7 @@ void LLFloaterLinkReplace::onStartClicked()
     }
     else
     {
+        mConfirmRevision = mInputRevision;
         LLNotifications::instance().forceResponse(params, 0);
     }
 }
