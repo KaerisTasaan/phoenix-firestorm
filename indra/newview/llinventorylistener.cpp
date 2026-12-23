@@ -1405,6 +1405,15 @@ namespace
         return stage == "Paste" || stage == "Paste As Link" || stage == "paste" || stage == "paste_link";
     }
 
+    bool paste_answer_proceeds(const LLSD& answer, LLNotificationPtr note)
+    {
+        if (!form_has_button(note))
+        {
+            return false;
+        }
+        return answer_accepts(answer, note);
+    }
+
     void report_declined(LLEventAPI::Response& response, const std::string& stage)
     {
         if (paste_stage_name(stage))
@@ -1457,7 +1466,9 @@ namespace
                 fill_awaiting(response, note);
                 return true;
             }
-            const bool accepted = answer_accepts(answer, note);
+            const bool accepted = paste_stage_name(stage)
+                ? paste_answer_proceeds(answer, note)
+                : answer_accepts(answer, note);
             const std::set<LLUUID> before_answer = visible_notification_ids();
             note->respond(answer);
             leapReleasePrompt(note->id());
@@ -2863,7 +2874,9 @@ void LLInventoryListener::continueAction(LLSD const &data)
     const LLUUID folder_id = sContinuation.folder_id;
     const std::set<LLUUID> before_children = sContinuation.before_children;
     const std::string pending_name = sContinuation.arguments["name"].asString();
-    const bool accepted = answer_accepts(answer, note);
+    const bool accepted = paste_stage
+        ? paste_answer_proceeds(answer, note)
+        : answer_accepts(answer, note);
     const std::set<LLUUID> before_answer = visible_notification_ids();
     note->respond(answer);
     leapReleasePrompt(note->id());
@@ -3260,12 +3273,14 @@ void LLInventoryListener::createFolder(LLSD const &data)
         }
         auto report_create_stop = [&]()
         {
+            const LLUUID dest = folder_id.notNull() ? folder_id : gInventory.getRootFolderID();
+            reply["folder_id"] = dest;
             if (job->created_id.notNull())
             {
                 reply["created_id"] = job->created_id;
                 reply["name"] = object_info(job->created_id)["name"];
-                reply["next_step"] = "rename";
             }
+            reply["next_step"] = "rename";
             set_result(reply, "dispatched", "create ran and the result is not yet visible");
         };
         if (reject_open_continuation(reply))
@@ -3345,7 +3360,8 @@ void LLInventoryListener::createFolder(LLSD const &data)
         }
         if (job->created_id.isNull())
         {
-            return false;
+            report_create_stop();
+            return true;
         }
         const LLUUID created = job->created_id;
         reply["created_id"] = created;
@@ -3399,10 +3415,12 @@ void LLInventoryListener::createFolder(LLSD const &data)
             return true;
         }
         return false;
-    }, [job, name](Response& reply)
+    }, [job, name, folder_id](Response& reply)
     {
         if (job->created)
         {
+            const LLUUID dest = folder_id.notNull() ? folder_id : gInventory.getRootFolderID();
+            reply["folder_id"] = dest;
             if (job->created_id.notNull())
             {
                 reply["created_id"] = job->created_id;
@@ -3412,8 +3430,8 @@ void LLInventoryListener::createFolder(LLSD const &data)
                     set_result(reply, "completed");
                     return;
                 }
-                reply["next_step"] = "rename";
             }
+            reply["next_step"] = "rename";
             set_result(reply, "dispatched", "create ran and the result is not yet visible");
             return;
         }

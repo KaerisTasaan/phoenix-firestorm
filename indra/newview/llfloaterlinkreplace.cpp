@@ -92,6 +92,10 @@ void LLFloaterLinkReplace::onOpen(const LLSD& key)
 {
     if (key.asUUID().notNull())
     {
+        if (isBusy())
+        {
+            return;
+        }
         LLUUID item_id = key.asUUID();
         LLViewerInventoryItem* item = gInventory.getItem(item_id);
         mSourceEditor->setItem(item);
@@ -432,6 +436,10 @@ void LLFloaterLinkReplace::decreaseOpenItemCount()
 void LLFloaterLinkReplace::finishIfIdle()
 {
     if (mActiveItems > 0)
+    {
+        return;
+    }
+    if (!mStopRequested && !mRemainingInventoryItems.empty())
     {
         return;
     }

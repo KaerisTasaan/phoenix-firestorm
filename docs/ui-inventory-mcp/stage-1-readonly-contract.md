@@ -34,7 +34,7 @@ Pump `LLInventory`:
 - `closeMenu` with optional `menu_token`
 - `continueAction` with `continuation_id`, optional `arguments`
 - `renameObject` with `object_id`, `name`, optional `arguments`
-- `createFolder` with `name` and optional `folder_id`
+- `createFolder` with `name` and optional `folder_id`. The command observes once. If the new folder is not yet visible or not yet renamed, the reply is `dispatched` with `folder_id` and `next_step` `rename`. The caller polls, then calls `renameObject`.
 - `deleteSelection` with optional `arguments`
 - `copySelection`, `cutSelection`
 - `pasteInto`, `pasteLinkInto` with `folder_id`
@@ -82,7 +82,7 @@ Inventory LEAP commands observe the live UI once. A row or panel that is not rea
 
 A prompt with no form button accepts `close` or `accept` true. After an accepted prompt answer, a new visible prompt returns `awaiting_input` for that next prompt.
 
-A delete answer that does not proceed returns `completed` with reason `delete cancelled`. An accepted delete returns `completed` when the items have left, or `dispatched` when the result is not yet visible. A cut answer that does not proceed returns `completed` with reason `cut cancelled`. A rename answer that does not proceed returns `completed` with reason `rename cancelled`. A paste answer that does not proceed returns `completed` with reason `paste cancelled`. Any other prompt answer that does not proceed returns `completed` with reason `action cancelled`. Select and add open ancestor folders in the default list. Remove does not open ancestor folders.
+A delete answer that does not proceed returns `completed` with reason `delete cancelled`. An accepted delete returns `completed` when the items have left, or `dispatched` when the result is not yet visible. A cut answer that does not proceed returns `completed` with reason `cut cancelled`. A rename answer that does not proceed returns `completed` with reason `rename cancelled`. A paste answer that does not proceed returns `completed` with reason `paste cancelled`. Close of a paste prompt with no form button does not proceed. Any other prompt answer that does not proceed returns `completed` with reason `action cancelled`. Select and add open ancestor folders in the default list. Remove does not open ancestor folders.
 
 A disabled menu item returns `rejected` and the action list. The command opens the menu once. The caller reads `enabled` on that list and decides the next command.
 
