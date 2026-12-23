@@ -78,7 +78,11 @@ An `awaiting_input` reply holds `continuation_id` and the notification UUID.
 
 Paste uses this message: Paste complete but may be partial, inspect results to check outcome.
 
-A delete answer that does not proceed returns `completed` with reason `delete cancelled` and does not wait for the items to leave the folder. A cut answer that does not proceed returns `completed` with reason `cut cancelled`. A rename answer that does not proceed returns `completed` with reason `rename cancelled`. A paste answer that does not proceed returns `completed` with reason `paste cancelled`. Any other prompt answer that does not proceed returns `completed` with reason `action cancelled`. Select and add open ancestor folders in the default list. Remove does not open ancestor folders. A row that is still out of view waits for layout.
+Inventory LEAP commands observe the live UI once. A row or panel that is not ready returns `rejected` with reason `not ready`. The caller retries that read or write. `waitReady` remains the named startup wait.
+
+A prompt with no form button accepts `close` or `accept` true. After an accepted prompt answer, a new visible prompt returns `awaiting_input` for that next prompt.
+
+A delete answer that does not proceed returns `completed` with reason `delete cancelled`. An accepted delete returns `completed` when the items have left, or `dispatched` when the result is not yet visible. A cut answer that does not proceed returns `completed` with reason `cut cancelled`. A rename answer that does not proceed returns `completed` with reason `rename cancelled`. A paste answer that does not proceed returns `completed` with reason `paste cancelled`. Any other prompt answer that does not proceed returns `completed` with reason `action cancelled`. Select and add open ancestor folders in the default list. Remove does not open ancestor folders.
 
 A disabled menu item returns `rejected` and the action list. The command opens the menu once. The caller reads `enabled` on that list and decides the next command.
 

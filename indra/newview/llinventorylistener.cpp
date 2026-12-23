@@ -352,6 +352,15 @@ namespace
                 button = form[option]["name"].asString();
             }
         }
+        if (button.empty() && note && (!note->getForm() || note->getForm()->asLLSD().size() == 0))
+        {
+            if ((arguments.has("accept") && arguments["accept"].asBoolean())
+                || arguments["button"].asString() == "close"
+                || arguments["button"].asString() == "Close")
+            {
+                button = "close";
+            }
+        }
         if (!button.empty())
         {
             response[button] = true;
@@ -359,8 +368,29 @@ namespace
         return response;
     }
 
+    bool form_has_button(LLNotificationPtr note)
+    {
+        if (!note || !note->getForm())
+        {
+            return false;
+        }
+        const LLSD form = note->getForm()->asLLSD();
+        for (S32 i = 0; i < form.size(); ++i)
+        {
+            if (form[i].has("name") && (!form[i].has("type") || form[i]["type"].asString() == "button"))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool answer_selects_button(const LLSD& answer, LLNotificationPtr note)
     {
+        if (!form_has_button(note))
+        {
+            return answer.has("close") && answer["close"].asBoolean();
+        }
         if (!note || !note->getForm())
         {
             return false;
@@ -385,6 +415,10 @@ namespace
 
     bool answer_accepts(const LLSD& answer, LLNotificationPtr note)
     {
+        if (!form_has_button(note))
+        {
+            return answer.has("close") && answer["close"].asBoolean();
+        }
         if (!note || !note->getForm())
         {
             return false;
@@ -997,31 +1031,19 @@ namespace
                     std::function<bool(LLEventAPI::Response&)> step,
                     std::function<void(LLEventAPI::Response&)> on_timeout = nullptr)
     {
+        (void)timeout;
         if (step(*response))
         {
             return;
         }
-        const F64 deadline = LLTimer::getElapsedSeconds() + timeout;
-        doOnIdleRepeating([response, step, deadline, on_timeout]()
+        if (on_timeout)
         {
-            if (step(*response))
-            {
-                return true;
-            }
-            if (LLTimer::getElapsedSeconds() >= deadline)
-            {
-                if (on_timeout)
-                {
-                    on_timeout(*response);
-                }
-                else
-                {
-                    set_result(*response, "rejected", "timeout");
-                }
-                return true;
-            }
-            return false;
-        });
+            on_timeout(*response);
+        }
+        else
+        {
+            set_result(*response, "rejected", "not ready");
+        }
     }
 
     LLSD ui_state_snapshot(U32 max_rows)
@@ -1436,12 +1458,26 @@ namespace
                 return true;
             }
             const bool accepted = answer_accepts(answer, note);
+            const std::set<LLUUID> before_answer = visible_notification_ids();
             note->respond(answer);
             leapReleasePrompt(note->id());
             sContinuation = Continuation();
             if (!accepted)
             {
                 report_declined(response, stage);
+                return true;
+            }
+            LLNotificationPtr next = first_new_notification(before_answer);
+            if (next)
+            {
+                if (!claim_continuation(next, stage, ids, folder_id))
+                {
+                    set_result(response, "rejected", "inventory prompt is open");
+                    response["continuation_id"] = sContinuation.continuation_id;
+                    response["notification_uuid"] = sContinuation.notification_id;
+                    return true;
+                }
+                fill_awaiting(response, next);
                 return true;
             }
             return false;
@@ -2313,7 +2349,7 @@ void LLInventoryListener::setTab(LLSD const &data)
             set_result(reply, "dispatched", "tab show ran and the tab is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 
@@ -2629,11 +2665,6 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
     }
     if (action_id == "Find Original")
     {
-        if (gSavedSettings.getBOOL("FindOriginalOpenWindow"))
-        {
-            set_result(response, "unsupported", "FindOriginalOpenWindow is on");
-            return;
-        }
         LLInventoryPanel* active = panel ? panel->getActivePanel() : nullptr;
         const uuid_vec_t selection = selected_ids(active);
         if (selection.size() != 1)
@@ -2833,9 +2864,26 @@ void LLInventoryListener::continueAction(LLSD const &data)
     const std::set<LLUUID> before_children = sContinuation.before_children;
     const std::string pending_name = sContinuation.arguments["name"].asString();
     const bool accepted = answer_accepts(answer, note);
+    const std::set<LLUUID> before_answer = visible_notification_ids();
     note->respond(answer);
     leapReleasePrompt(note->id());
     sContinuation = Continuation();
+    if (accepted)
+    {
+        LLNotificationPtr next = first_new_notification(before_answer);
+        if (next)
+        {
+            if (!claim_continuation(next, stage, sources, folder_id))
+            {
+                set_result(*response, "rejected", "inventory prompt is open");
+                (*response)["continuation_id"] = sContinuation.continuation_id;
+                (*response)["notification_uuid"] = sContinuation.notification_id;
+                return;
+            }
+            fill_awaiting(*response, next);
+            return;
+        }
+    }
     if (paste_stage)
     {
         if (!accepted)
@@ -2910,7 +2958,7 @@ void LLInventoryListener::continueAction(LLSD const &data)
                 return;
             }
             set_result(reply, *finished ? "dispatched" : "rejected",
-                       *finished ? "rename ran and the result is not yet visible" : "timeout");
+                       *finished ? "rename ran and the result is not yet visible" : "not ready");
         });
         return;
     }
@@ -2919,34 +2967,13 @@ void LLInventoryListener::continueAction(LLSD const &data)
         set_result(*response, "completed");
         return;
     }
-    wait_until(response, UI_WAIT_SECONDS, [sources](Response& reply)
+    (*response)["selection"] = ids_as_llsd(sources);
+    if (delete_finished(sources))
     {
-        reply["selection"] = ids_as_llsd(sources);
-        if (delete_finished(sources))
-        {
-            set_result(reply, "completed");
-            return true;
-        }
-        return false;
-    }, [sources](Response& reply)
-    {
-        reply["selection"] = ids_as_llsd(sources);
-        bool any_present = false;
-        for (const LLUUID& id : sources)
-        {
-            if (object_present(id))
-            {
-                any_present = true;
-                break;
-            }
-        }
-        set_result(reply, any_present ? "incomplete" : "dispatched",
-                   "delete answer ran and the result is not yet visible");
-        if (any_present)
-        {
-            reply["message"] = INCOMPLETE_LIST_MESSAGE;
-        }
-    });
+        set_result(*response, "completed");
+        return;
+    }
+    set_result(*response, "dispatched", "delete answer ran and the result is not yet visible");
 }
 
 static void run_named_menu_write(LLSD const& data,
@@ -3036,7 +3063,7 @@ static void run_named_menu_write(LLSD const& data,
             set_result(reply, "dispatched", "write ran and the result is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 
@@ -3206,7 +3233,7 @@ void LLInventoryListener::renameObject(LLSD const &data)
             set_result(reply, "dispatched", "rename ran and the result is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 
@@ -3390,7 +3417,7 @@ void LLInventoryListener::createFolder(LLSD const &data)
             set_result(reply, "dispatched", "create ran and the result is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 
@@ -3494,6 +3521,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
                     return true;
                 }
                 const bool accepted = answer_accepts(answer, note);
+                const std::set<LLUUID> before_answer = visible_notification_ids();
                 note->respond(answer);
                 leapReleasePrompt(note->id());
                 sContinuation = Continuation();
@@ -3501,6 +3529,19 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
                 {
                     set_result(reply, "completed", "delete cancelled");
                     reply["selection"] = ids_as_llsd(*sources);
+                    return true;
+                }
+                LLNotificationPtr next = first_new_notification(before_answer);
+                if (next)
+                {
+                    if (!claim_continuation(next, "Delete", *sources, LLUUID::null))
+                    {
+                        set_result(reply, "rejected", "inventory prompt is open");
+                        reply["continuation_id"] = sContinuation.continuation_id;
+                        reply["notification_uuid"] = sContinuation.notification_id;
+                        return true;
+                    }
+                    fill_awaiting(reply, next);
                     return true;
                 }
             }
@@ -3526,7 +3567,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
             set_result(reply, "dispatched", "delete ran and the result is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 
@@ -3635,7 +3676,7 @@ static void run_clipboard_write(LLSD const& data, const char* action_id, bool cu
             set_result(reply, "dispatched", "write ran and the result is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 

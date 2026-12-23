@@ -154,7 +154,7 @@ void LLNotificationsListener::listChannelNotifications(const LLSD& params) const
     if (channel)
     {
         LLSD notifications(LLSD::emptyArray());
-        std::function<void(LLNotificationPtr)> func = [notifications](LLNotificationPtr ni) mutable
+        std::function<void(LLNotificationPtr)> func = [&notifications](LLNotificationPtr ni)
             {
                 notifications.append(asLLSD(ni));
             };
