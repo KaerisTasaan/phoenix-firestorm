@@ -258,6 +258,7 @@ void LLFloaterLinkReplace::onStartClickedResponse(const LLSD& notification, cons
 
         LLInventoryModel::cat_array_t cat_array;
         LLLinkedItemIDMatches is_linked_item_match(mSourceUUID);
+        mRemainingInventoryItems.clear();
         gInventory.collectDescendentsIf(gInventory.getRootFolderID(),
             cat_array,
             mRemainingInventoryItems,
@@ -290,6 +291,7 @@ void LLFloaterLinkReplace::onStartClickedResponse(const LLSD& notification, cons
             }
             else
             {
+                mRemainingInventoryItems.clear();
                 mStatusText->setText(getString("TargetNotFound"));
                 LL_WARNS() << "Link replace target not found." << LL_ENDL;
             }
@@ -305,8 +307,16 @@ void LLFloaterLinkReplace::onStopClicked()
 
 // static
 void LLFloaterLinkReplace::linkCreatedCallback(LLHandle<LLFloaterLinkReplace> floater_handle, const LLUUID& old_item_id, const LLUUID& target_item_id,
-                                                bool needs_wearable_ordering_update, bool needs_description_update, const LLUUID& outfit_folder_id)
+                                                bool needs_wearable_ordering_update, bool needs_description_update, const LLUUID& outfit_folder_id,
+                                                const LLUUID& created_item_id)
 {
+    if (created_item_id.isNull())
+    {
+        LL_WARNS() << "Link replace create failed for " << old_item_id << ". The old link stays." << LL_ENDL;
+        itemRemovedCallback(floater_handle, LLUUID::null);
+        return;
+    }
+
     LL_DEBUGS() << "Inventory link replace:" << LL_NEWLINE
         << " - old_item_id = " << old_item_id.asString() << LL_NEWLINE
         << " - target_item_id = " << target_item_id.asString() << LL_NEWLINE
@@ -549,7 +559,8 @@ void LLFloaterLinkReplace::processBatch(LLInventoryModel::item_array_t items)
                     target_item->getUUID(),
                     needs_wearable_ordering_update,
                     is_outfit_folder,
-                    (is_outfit_folder ? source_item->getParentUUID() : LLUUID::null)));
+                    (is_outfit_folder ? source_item->getParentUUID() : LLUUID::null),
+                    _1));
                 link_inventory_array(source_item->getParentUUID(), obj_array, cb);
             }
             else
