@@ -64,6 +64,9 @@
 #include "llviewerinventory.h"
 #include "stringize.h"
 
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -130,6 +133,30 @@ namespace
         {
             response["reason"] = reason;
         }
+    }
+
+    bool parse_cursor_offset(const std::string& text, U32& offset)
+    {
+        if (text.empty())
+        {
+            return false;
+        }
+        for (char c : text)
+        {
+            if (c < '0' || c > '9')
+            {
+                return false;
+            }
+        }
+        errno = 0;
+        char* end = nullptr;
+        const unsigned long value = std::strtoul(text.c_str(), &end, 10);
+        if (errno == ERANGE || end != text.c_str() + text.size() || value > UINT_MAX)
+        {
+            return false;
+        }
+        offset = static_cast<U32>(value);
+        return true;
     }
 
     bool renamer_visible(LLFolderView* root);
@@ -1120,7 +1147,12 @@ namespace
                 return state;
             }
             const LLUUID token(sUiCursor.substr(0, split));
-            offset = static_cast<U32>(std::max(0, atoi(sUiCursor.substr(split + 1).c_str())));
+            if (!parse_cursor_offset(sUiCursor.substr(split + 1), offset))
+            {
+                state["ui_cursor_error"] = "rejected";
+                state["ui_cursor_reason"] = "cursor is invalid";
+                return state;
+            }
             if (sUiRowView.token.isNull() || token != sUiRowView.token || fingerprint != sUiRowView.fingerprint
                 || !panel || !panel->getVisible() || !active || !active->getRootFolder())
             {
@@ -2154,7 +2186,11 @@ void LLInventoryListener::getUserDirectDescendants(LLSD const &data)
     U32 cursor = 0;
     if (data["cursor"].isDefined())
     {
-        cursor = static_cast<U32>(std::max(0, atoi(data["cursor"].asString().c_str())));
+        if (!data["cursor"].isString() || !parse_cursor_offset(data["cursor"].asString(), cursor))
+        {
+            set_result(response, "rejected", "cursor is invalid");
+            return;
+        }
     }
 
     LLSD page = LLSD::emptyArray();

@@ -18,10 +18,10 @@ These commands keep the shipped payload and reply shape:
 Pump `LLInventory`:
 
 - `openPanel`
-- `getUIState` with `max_rows` and optional `cursor`
+- `getUIState` with `max_rows` and optional `cursor`. A cursor suffix that is not a complete non-negative integer returns `rejected` with reason `cursor is invalid`.
 - `getRoot`
 - `getUserItemsInfo` with `item_ids`
-- `getUserDirectDescendants` with `folder_id`, optional `limit`, optional `cursor`
+- `getUserDirectDescendants` with `folder_id`, optional `limit`, optional `cursor`. A cursor that is not a complete non-negative integer returns `rejected` with reason `cursor is invalid`.
 - `expandFolder`, `collapseFolder` with `folder_id`
 - `setFilter` with `filter`
 - `setTab` with `tab`
@@ -34,7 +34,7 @@ Pump `LLInventory`:
 - `closeMenu` with optional `menu_token`
 - `continueAction` with `continuation_id`, optional `arguments`
 - `renameObject` with `object_id`, `name`, optional `arguments`
-- `createFolder` with `name` and optional `folder_id`. The command observes once. If the new folder is not yet visible or not yet renamed, the reply is `dispatched` with `folder_id` and `next_step` `rename`. The caller polls, then calls `renameObject`.
+- `createFolder` with `name` and optional `folder_id`. The command observes once. If the new folder is not yet visible or not yet renamed, the reply is `dispatched` with destination `folder_id` and `next_step` `rename`. The reply includes `created_id` when that folder is already in inventory. When `created_id` is absent, the caller polls the destination children and takes the child UUID that was not present before the create. Do not infer that UUID from the default name or the current selection. Then call `renameObject` on that UUID.
 - `deleteSelection` with optional `arguments`
 - `copySelection`, `cutSelection`
 - `pasteInto`, `pasteLinkInto` with `folder_id`

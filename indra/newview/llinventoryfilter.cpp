@@ -1481,7 +1481,7 @@ void LLInventoryFilter::setFindAllLinksMode(const std::string &search_name, cons
 {
     // Save a copy of settings so that we will be able to restore it later
     // but make sure we are not searching for links already
-    //if (mFilterOps.mFilterLinks != FILTERLINK_ONLY_LINKS) // <FS:Ansariel> Find all links unhiding hidden empty system folders
+    if (!(mFilterOps.mFilterTypes & FILTERTYPE_UUID))
     {
         mBackupFilterOps = mFilterOps;
     }
