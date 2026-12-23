@@ -72,6 +72,13 @@ private:
     void unprotectFolder(LLSD const &data);
     void getPermissions(LLSD const &data);
     void resolveLink(LLSD const &data);
+    void getLinkReplaceState(LLSD const &data);
+    void setLinkReplaceSource(LLSD const &data);
+    void setLinkReplaceTarget(LLSD const &data);
+    void setLinkReplaceDeleteOnly(LLSD const &data);
+    void refreshLinkReplace(LLSD const &data);
+    void startLinkReplace(LLSD const &data);
+    void stopLinkReplace(LLSD const &data);
 };
 
 #endif // LL_LLINVENTORYLISTENER_H

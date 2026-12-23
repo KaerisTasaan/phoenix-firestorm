@@ -242,6 +242,13 @@ public:
     void                setFilterObjectTypes(U64 types);
     void                setFilterCategoryTypes(U64 types);
     void                setFilterUUID(const LLUUID &object_id);
+    const LLUUID&       getFilterUUID() const { return mFilterOps.mFilterUUID; }
+    bool                isFindAllLinksMode() const
+    {
+        return (mFilterOps.mFilterTypes & FILTERTYPE_UUID)
+            && mFilterOps.mFilterLinks == FILTERLINK_ONLY_LINKS;
+    }
+    void                exitFindAllLinksMode();
     void                setFilterWearableTypes(U64 types);
     void                setFilterSettingsTypes(U64 types);
     void                setFilterEmptySystemFolders();

@@ -33,8 +33,10 @@
 #include "llclipboard.h"
 #include "lldbstrings.h"
 #include "llfiltereditor.h"
+#include "llfloaterlinkreplace.h"
 #include "llfloaterreg.h"
 #include "llfloatersidepanelcontainer.h"
+#include "llinventoryfilter.h"
 #include "llfolderview.h"
 #include "llfolderviewitem.h"
 #include "llfolderviewmodelinventory.h"
@@ -53,6 +55,7 @@
 #include "llpermissions.h"
 #include "llsidepanelinventory.h"
 #include "llstartup.h"
+#include "llviewercontrol.h"
 #include "lltabcontainer.h"
 #include "lltextbox.h"
 #include "lltimer.h"
@@ -61,10 +64,14 @@
 #include "llviewerinventory.h"
 #include "stringize.h"
 
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
 #include <set>
+#include <vector>
 
 namespace
 {
@@ -100,10 +107,24 @@ namespace
         bool clipboard_cut = false;
         bool bind_clipboard = false;
         std::set<LLUUID> before_children;
+        LLHandle<LLFloater> floater;
+        LLUUID source_id;
+        LLUUID target_id;
+        bool delete_only = false;
+        U32 input_revision = 0;
+    };
+
+    struct UiRowView
+    {
+        LLUUID token;
+        std::string fingerprint;
+        std::vector<LLSD> rows;
     };
 
     MenuBind sMenu;
     Continuation sContinuation;
+    UiRowView sUiRowView;
+    std::string sUiCursor;
 
     void set_result(LLEventAPI::Response& response, const char* result, const std::string& reason = std::string())
     {
@@ -112,6 +133,30 @@ namespace
         {
             response["reason"] = reason;
         }
+    }
+
+    bool parse_cursor_offset(const std::string& text, U32& offset)
+    {
+        if (text.empty())
+        {
+            return false;
+        }
+        for (char c : text)
+        {
+            if (c < '0' || c > '9')
+            {
+                return false;
+            }
+        }
+        errno = 0;
+        char* end = nullptr;
+        const unsigned long value = std::strtoul(text.c_str(), &end, 10);
+        if (errno == ERANGE || end != text.c_str() + text.size() || value > UINT_MAX)
+        {
+            return false;
+        }
+        offset = static_cast<U32>(value);
+        return true;
     }
 
     bool renamer_visible(LLFolderView* root);
@@ -334,6 +379,15 @@ namespace
                 button = form[option]["name"].asString();
             }
         }
+        if (button.empty() && note && (!note->getForm() || note->getForm()->asLLSD().size() == 0))
+        {
+            if ((arguments.has("accept") && arguments["accept"].asBoolean())
+                || arguments["button"].asString() == "close"
+                || arguments["button"].asString() == "Close")
+            {
+                button = "close";
+            }
+        }
         if (!button.empty())
         {
             response[button] = true;
@@ -341,8 +395,29 @@ namespace
         return response;
     }
 
+    bool form_has_button(LLNotificationPtr note)
+    {
+        if (!note || !note->getForm())
+        {
+            return false;
+        }
+        const LLSD form = note->getForm()->asLLSD();
+        for (S32 i = 0; i < form.size(); ++i)
+        {
+            if (form[i].has("name") && (!form[i].has("type") || form[i]["type"].asString() == "button"))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool answer_selects_button(const LLSD& answer, LLNotificationPtr note)
     {
+        if (!form_has_button(note))
+        {
+            return answer.has("close") && answer["close"].asBoolean();
+        }
         if (!note || !note->getForm())
         {
             return false;
@@ -367,6 +442,10 @@ namespace
 
     bool answer_accepts(const LLSD& answer, LLNotificationPtr note)
     {
+        if (!form_has_button(note))
+        {
+            return answer.has("close") && answer["close"].asBoolean();
+        }
         if (!note || !note->getForm())
         {
             return false;
@@ -581,9 +660,9 @@ namespace
         return panel->areViewsInitialized() && !panel->getFilter().isModified();
     }
 
-    void collect_visible_rows(LLFolderViewFolder* folder, LLSD& rows, U32 max_rows, bool& truncated)
+    void collect_visible_rows(LLFolderViewFolder* folder, std::vector<LLSD>& rows)
     {
-        if (!folder || truncated)
+        if (!folder)
         {
             return;
         }
@@ -594,25 +673,109 @@ namespace
             {
                 continue;
             }
-            if (rows.size() >= static_cast<S32>(max_rows))
+            const LLUUID id = view_uuid(item);
+            if (id.notNull() && (is_library_id(id) || !in_user_inventory(id)))
             {
-                truncated = true;
-                return;
+                continue;
             }
             LLFolderViewFolder* child_folder = dynamic_cast<LLFolderViewFolder*>(item);
             LLSD row;
-            row["id"] = view_uuid(item);
+            row["id"] = id;
             row["name"] = item->getName();
             row["kind"] = child_folder ? "folder" : "item";
             row["visible"] = item->getVisible();
             row["expanded"] = child_folder ? child_folder->isOpen() : false;
             row["selected"] = item->isSelected();
-            rows.append(row);
+            rows.push_back(row);
             if (child_folder && child_folder->isOpen())
             {
-                collect_visible_rows(child_folder, rows, max_rows, truncated);
+                collect_visible_rows(child_folder, rows);
             }
         }
+    }
+
+    std::string ui_view_fingerprint(LLPanelMainInventory* panel, LLInventoryPanel* active, const std::vector<LLSD>& rows)
+    {
+        std::string fingerprint = active_tab_name(panel);
+        if (active)
+        {
+            const LLInventoryFilter& filter = active->getFilter();
+            fingerprint += "|" + filter.getFilterSubStringOrig();
+            fingerprint += "|" + filter.getFilterUUID().asString();
+            fingerprint += "|" + std::to_string(filter.getFilterLinks());
+            fingerprint += "|" + std::to_string(active->getSortOrder());
+        }
+        for (const LLSD& row : rows)
+        {
+            fingerprint += "|" + row["id"].asUUID().asString();
+            fingerprint += row["expanded"].asBoolean() ? ":1" : ":0";
+        }
+        return fingerprint;
+    }
+
+    LLFloaterLinkReplace* find_link_replace(std::string& reason)
+    {
+        LLFloaterLinkReplace* found = nullptr;
+        U32 visible = 0;
+        for (LLFloater* floater : LLFloaterReg::getFloaterList("linkreplace"))
+        {
+            if (!floater || !floater->getVisible())
+            {
+                continue;
+            }
+            LLFloaterLinkReplace* replace = dynamic_cast<LLFloaterLinkReplace*>(floater);
+            if (!replace)
+            {
+                continue;
+            }
+            ++visible;
+            found = replace;
+        }
+        if (visible == 0)
+        {
+            reason = "Replace Links floater is missing";
+            return nullptr;
+        }
+        if (visible > 1)
+        {
+            reason = "Replace Links floater is ambiguous";
+            return nullptr;
+        }
+        return found;
+    }
+
+    void fill_link_replace_state(LLEventAPI::Response& response, LLFloaterLinkReplace* floater)
+    {
+        const LLSD state = floater->snapshotState();
+        for (LLSD::map_const_iterator it = state.beginMap(); it != state.endMap(); ++it)
+        {
+            response[it->first] = it->second;
+        }
+    }
+
+    bool require_user_item(LLEventAPI::Response& response, const LLUUID& id)
+    {
+        if (!require_user_id(response, id, "item_id"))
+        {
+            return false;
+        }
+        if (gInventory.getCategory(id))
+        {
+            set_result(response, "rejected", "category is out of scope");
+            return false;
+        }
+        LLViewerInventoryItem* item = gInventory.getItem(id);
+        if (!item)
+        {
+            set_result(response, "rejected", "item is missing");
+            return false;
+        }
+        if (item->getActualType() == LLAssetType::AT_LINK_FOLDER)
+        {
+            set_result(response, "rejected", "folder link is out of scope");
+            return false;
+        }
+        return true;
     }
 
     LLMenuGL* visible_menu()
@@ -895,31 +1058,19 @@ namespace
                     std::function<bool(LLEventAPI::Response&)> step,
                     std::function<void(LLEventAPI::Response&)> on_timeout = nullptr)
     {
+        (void)timeout;
         if (step(*response))
         {
             return;
         }
-        const F64 deadline = LLTimer::getElapsedSeconds() + timeout;
-        doOnIdleRepeating([response, step, deadline, on_timeout]()
+        if (on_timeout)
         {
-            if (step(*response))
-            {
-                return true;
-            }
-            if (LLTimer::getElapsedSeconds() >= deadline)
-            {
-                if (on_timeout)
-                {
-                    on_timeout(*response);
-                }
-                else
-                {
-                    set_result(*response, "rejected", "timeout");
-                }
-                return true;
-            }
-            return false;
-        });
+            on_timeout(*response);
+        }
+        else
+        {
+            set_result(*response, "rejected", "not ready");
+        }
     }
 
     LLSD ui_state_snapshot(U32 max_rows)
@@ -935,6 +1086,17 @@ namespace
             : "list";
         LLInventoryPanel* filter_panel = panel ? panel->getActivePanel() : nullptr;
         state["filter"] = filter_panel ? filter_panel->getFilter().getFilterSubStringOrig() : "";
+        if (filter_panel && (filter_panel->getFilter().getFilterTypes() & LLInventoryFilter::FILTERTYPE_UUID))
+        {
+            state["filter_uuid"] = filter_panel->getFilter().getFilterUUID();
+        }
+        else
+        {
+            state["filter_uuid"] = LLSD();
+        }
+        state["links_only"] = filter_panel
+            && filter_panel->getFilter().getFilterLinks() == LLInventoryFilter::FILTERLINK_ONLY_LINKS;
+        state["find_all_links"] = filter_panel && filter_panel->getFilter().isFindAllLinksMode();
         state["active_tab"] = active_tab_name(panel);
         LLSD tabs = LLSD::emptyArray();
         if (LLTabContainer* tab_container = filter_tabs(panel))
@@ -956,16 +1118,74 @@ namespace
         LLInventoryPanel* active = panel ? panel->getActivePanel() : nullptr;
         state["sort_order"] = active ? static_cast<S32>(active->getSortOrder()) : 0;
         state["selection"] = ids_as_llsd(selected_ids(active));
+        LLSD inbox_selection = LLSD::emptyArray();
+        if (LLSidepanelInventory* sidepanel = LLFloaterSidePanelContainer::getPanel<LLSidepanelInventory>("inventory"))
+        {
+            LLInventoryPanel* inbox = sidepanel->getInboxPanel();
+            if (inbox && inbox->getVisible())
+            {
+                inbox_selection = ids_as_llsd(selected_ids(inbox));
+            }
+        }
+        state["inbox_selection"] = inbox_selection;
         state["load"] = user_fetch_state();
         state["filter_layout_ready"] = filter_layout_ready(active);
-        LLSD rows = LLSD::emptyArray();
-        bool truncated = false;
+        std::vector<LLSD> collected;
         if (active && active->getRootFolder())
         {
-            collect_visible_rows(active->getRootFolder(), rows, max_rows, truncated);
+            collect_visible_rows(active->getRootFolder(), collected);
         }
+        const std::string fingerprint = ui_view_fingerprint(panel, active, collected);
+        U32 offset = 0;
+        if (!sUiCursor.empty())
+        {
+            const std::string::size_type split = sUiCursor.find(':');
+            if (split == std::string::npos)
+            {
+                state["ui_cursor_error"] = "rejected";
+                state["ui_cursor_reason"] = "cursor is invalid";
+                return state;
+            }
+            const LLUUID token(sUiCursor.substr(0, split));
+            if (!parse_cursor_offset(sUiCursor.substr(split + 1), offset))
+            {
+                state["ui_cursor_error"] = "rejected";
+                state["ui_cursor_reason"] = "cursor is invalid";
+                return state;
+            }
+            if (sUiRowView.token.isNull() || token != sUiRowView.token || fingerprint != sUiRowView.fingerprint
+                || !panel || !panel->getVisible() || !active || !active->getRootFolder())
+            {
+                state["ui_cursor_error"] = "stale";
+                state["ui_cursor_reason"] = "cursor does not match the live row view";
+                return state;
+            }
+            if (offset > collected.size())
+            {
+                state["ui_cursor_error"] = "stale";
+                state["ui_cursor_reason"] = "cursor does not match the live row view";
+                return state;
+            }
+        }
+        else
+        {
+            sUiRowView.token.generate();
+            sUiRowView.fingerprint = fingerprint;
+            sUiRowView.rows = collected;
+        }
+        LLSD rows = LLSD::emptyArray();
+        const U32 end = llmin(static_cast<U32>(collected.size()), offset + max_rows);
+        for (U32 i = offset; i < end; ++i)
+        {
+            rows.append(collected[i]);
+        }
+        const bool truncated = end < collected.size();
         state["rows"] = rows;
         state["truncated"] = truncated;
+        if (truncated)
+        {
+            state["cursor"] = sUiRowView.token.asString() + ":" + llformat("%u", end);
+        }
         LLFolderView* root = active ? active->getRootFolder() : nullptr;
         const bool editor_open = renamer_visible(root);
         LLSD editor;
@@ -991,9 +1211,23 @@ namespace
         return state;
     }
 
-    void fill_ui_state(LLEventAPI::Response& response, U32 max_rows)
+    void fill_ui_state(LLEventAPI::Response& response, U32 max_rows, const std::string& cursor = std::string())
     {
+        sUiCursor = cursor;
         response.setResponse(ui_state_snapshot(max_rows));
+        sUiCursor.clear();
+        if (response.mResp.has("ui_cursor_error"))
+        {
+            const std::string result = response.mResp["ui_cursor_error"].asString();
+            const std::string reason = response.mResp["ui_cursor_reason"].asString();
+            response.mResp.erase("ui_cursor_error");
+            response.mResp.erase("ui_cursor_reason");
+            response.mResp.erase("rows");
+            response.mResp.erase("cursor");
+            response.mResp.erase("truncated");
+            set_result(response, result.c_str(), reason);
+            return;
+        }
         if (!response.mResp.has("result"))
         {
             const bool incomplete = response.mResp.has("incomplete") && response.mResp["incomplete"].asBoolean();
@@ -1203,6 +1437,15 @@ namespace
         return stage == "Paste" || stage == "Paste As Link" || stage == "paste" || stage == "paste_link";
     }
 
+    bool paste_answer_proceeds(const LLSD& answer, LLNotificationPtr note)
+    {
+        if (!form_has_button(note))
+        {
+            return false;
+        }
+        return answer_accepts(answer, note);
+    }
+
     void report_declined(LLEventAPI::Response& response, const std::string& stage)
     {
         if (paste_stage_name(stage))
@@ -1255,13 +1498,29 @@ namespace
                 fill_awaiting(response, note);
                 return true;
             }
-            const bool accepted = answer_accepts(answer, note);
+            const bool accepted = paste_stage_name(stage)
+                ? paste_answer_proceeds(answer, note)
+                : answer_accepts(answer, note);
+            const std::set<LLUUID> before_answer = visible_notification_ids();
             note->respond(answer);
             leapReleasePrompt(note->id());
             sContinuation = Continuation();
             if (!accepted)
             {
                 report_declined(response, stage);
+                return true;
+            }
+            LLNotificationPtr next = first_new_notification(before_answer);
+            if (next)
+            {
+                if (!claim_continuation(next, stage, ids, folder_id))
+                {
+                    set_result(response, "rejected", "inventory prompt is open");
+                    response["continuation_id"] = sContinuation.continuation_id;
+                    response["notification_uuid"] = sContinuation.notification_id;
+                    return true;
+                }
+                fill_awaiting(response, next);
                 return true;
             }
             return false;
@@ -1668,6 +1927,20 @@ LLInventoryListener::LLInventoryListener()
         &LLInventoryListener::getPermissions, llsd::map("object_id", LLSD(), "reply", LLSD()));
     add("resolveLink", "Resolve one inventory link.",
         &LLInventoryListener::resolveLink, llsd::map("object_id", LLSD(), "reply", LLSD()));
+    add("getLinkReplaceState", "Return live Replace Links floater state.",
+        &LLInventoryListener::getLinkReplaceState, llsd::map("reply", LLSD()));
+    add("setLinkReplaceSource", "Assign one user-inventory item as the Replace Links source.",
+        &LLInventoryListener::setLinkReplaceSource, llsd::map("item_id", LLSD(), "reply", LLSD()));
+    add("setLinkReplaceTarget", "Assign one user-inventory item as the Replace Links target.",
+        &LLInventoryListener::setLinkReplaceTarget, llsd::map("item_id", LLSD(), "reply", LLSD()));
+    add("setLinkReplaceDeleteOnly", "Set the Replace Links delete-only check.",
+        &LLInventoryListener::setLinkReplaceDeleteOnly, llsd::map("enabled", LLSD(), "reply", LLSD()));
+    add("refreshLinkReplace", "Refresh the Replace Links count.",
+        &LLInventoryListener::refreshLinkReplace, llsd::map("reply", LLSD()));
+    add("startLinkReplace", "Commit Start on the Replace Links floater.",
+        &LLInventoryListener::startLinkReplace, llsd::map("reply", LLSD()));
+    add("stopLinkReplace", "Commit Stop on the Replace Links floater.",
+        &LLInventoryListener::stopLinkReplace, llsd::map("reply", LLSD()));
 }
 
 void LLInventoryListener::getItemsInfo(LLSD const &data)
@@ -1803,8 +2076,13 @@ void LLInventoryListener::getUIState(LLSD const &data)
 {
     Response response(LLSD(), data);
     U32 max_rows = MAX_UI_STATE_ROWS;
-    if (data["max_rows"].isInteger())
+    if (data.has("max_rows"))
     {
+        if (!data["max_rows"].isInteger())
+        {
+            set_result(response, "rejected", "max_rows must be between 1 and 100");
+            return;
+        }
         const S32 requested = data["max_rows"].asInteger();
         if (requested < 1 || requested > static_cast<S32>(MAX_UI_STATE_ROWS))
         {
@@ -1813,7 +2091,17 @@ void LLInventoryListener::getUIState(LLSD const &data)
         }
         max_rows = static_cast<U32>(requested);
     }
-    fill_ui_state(response, max_rows);
+    std::string cursor;
+    if (data.has("cursor"))
+    {
+        if (!data["cursor"].isString() || data["cursor"].asString().empty())
+        {
+            set_result(response, "rejected", "cursor is invalid");
+            return;
+        }
+        cursor = data["cursor"].asString();
+    }
+    fill_ui_state(response, max_rows, cursor);
 }
 
 void LLInventoryListener::getRoot(LLSD const &data)
@@ -1898,7 +2186,11 @@ void LLInventoryListener::getUserDirectDescendants(LLSD const &data)
     U32 cursor = 0;
     if (data["cursor"].isDefined())
     {
-        cursor = static_cast<U32>(std::max(0, atoi(data["cursor"].asString().c_str())));
+        if (!data["cursor"].isString() || !parse_cursor_offset(data["cursor"].asString(), cursor))
+        {
+            set_result(response, "rejected", "cursor is invalid");
+            return;
+        }
     }
 
     LLSD page = LLSD::emptyArray();
@@ -2104,7 +2396,7 @@ void LLInventoryListener::setTab(LLSD const &data)
             set_result(reply, "dispatched", "tab show ran and the tab is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 
@@ -2418,6 +2710,37 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
         set_result(response, "unsupported", "Show Library is out of user Inventory scope");
         return;
     }
+    if (action_id == "Find Original")
+    {
+        LLInventoryPanel* active = panel ? panel->getActivePanel() : nullptr;
+        const uuid_vec_t selection = selected_ids(active);
+        if (selection.size() != 1)
+        {
+            set_result(response, "rejected", "Find Original needs one selected link");
+            return;
+        }
+        if (!require_user_id(response, selection.front(), "selection"))
+        {
+            return;
+        }
+        LLViewerInventoryItem* item = gInventory.getItem(selection.front());
+        if (!item || !item->getIsLinkType())
+        {
+            set_result(response, "rejected", "Find Original needs one unbroken link");
+            return;
+        }
+        const LLUUID original_id = item->getLinkedUUID();
+        if (original_id.isNull() || !gInventory.getObject(original_id))
+        {
+            set_result(response, "rejected", "Find Original needs one unbroken link");
+            return;
+        }
+        if (is_library_id(original_id) || !in_user_inventory(original_id))
+        {
+            set_result(response, "unsupported", "resolved target is out of user Inventory scope");
+            return;
+        }
+    }
     if (LLInventoryPanel* active = panel ? panel->getActivePanel() : nullptr)
     {
         if (!require_user_selection(response, selected_ids(active)))
@@ -2499,6 +2822,46 @@ void LLInventoryListener::continueAction(LLSD const &data)
         set_result(*response, "stale", "prompt is no longer open");
         return;
     }
+    if (sContinuation.stage == "Replace Links")
+    {
+        LLFloater* bound = sContinuation.floater.get();
+        LLFloaterLinkReplace* floater = dynamic_cast<LLFloaterLinkReplace*>(bound);
+        if (!floater || !floater->getVisible())
+        {
+            set_result(*response, "stale", "floater changed");
+            return;
+        }
+        if (!floater->inputsMatch(sContinuation.source_id, sContinuation.target_id,
+                                  sContinuation.delete_only, sContinuation.input_revision))
+        {
+            set_result(*response, "stale", "inputs changed");
+            return;
+        }
+        const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
+        const LLSD answer = notification_response_from_arguments(arguments, note);
+        if (!answer.isMap() || answer.size() == 0)
+        {
+            set_result(*response, "rejected", "answer is empty");
+            return;
+        }
+        if (!answer_selects_button(answer, note))
+        {
+            set_result(*response, "rejected", "answer does not select a prompt button");
+            return;
+        }
+        const bool accepted = answer_accepts(answer, note);
+        note->respond(answer);
+        leapReleasePrompt(note->id());
+        sContinuation = Continuation();
+        fill_link_replace_state(*response, floater);
+        if (!accepted)
+        {
+            set_result(*response, "completed", "action cancelled");
+            return;
+        }
+        set_result(*response, "dispatched");
+        return;
+    }
     LLPanelMainInventory* panel = find_main_panel();
     LLInventoryPanel* active = panel ? panel->getActivePanel() : nullptr;
     if (!panel || !panel->getVisible() || panel->isSingleFolderMode() || !active || !active->getRootFolder())
@@ -2547,10 +2910,29 @@ void LLInventoryListener::continueAction(LLSD const &data)
     const LLUUID folder_id = sContinuation.folder_id;
     const std::set<LLUUID> before_children = sContinuation.before_children;
     const std::string pending_name = sContinuation.arguments["name"].asString();
-    const bool accepted = answer_accepts(answer, note);
+    const bool accepted = paste_stage
+        ? paste_answer_proceeds(answer, note)
+        : answer_accepts(answer, note);
+    const std::set<LLUUID> before_answer = visible_notification_ids();
     note->respond(answer);
     leapReleasePrompt(note->id());
     sContinuation = Continuation();
+    if (accepted)
+    {
+        LLNotificationPtr next = first_new_notification(before_answer);
+        if (next)
+        {
+            if (!claim_continuation(next, stage, sources, folder_id))
+            {
+                set_result(*response, "rejected", "inventory prompt is open");
+                (*response)["continuation_id"] = sContinuation.continuation_id;
+                (*response)["notification_uuid"] = sContinuation.notification_id;
+                return;
+            }
+            fill_awaiting(*response, next);
+            return;
+        }
+    }
     if (paste_stage)
     {
         if (!accepted)
@@ -2625,7 +3007,7 @@ void LLInventoryListener::continueAction(LLSD const &data)
                 return;
             }
             set_result(reply, *finished ? "dispatched" : "rejected",
-                       *finished ? "rename ran and the result is not yet visible" : "timeout");
+                       *finished ? "rename ran and the result is not yet visible" : "not ready");
         });
         return;
     }
@@ -2634,34 +3016,13 @@ void LLInventoryListener::continueAction(LLSD const &data)
         set_result(*response, "completed");
         return;
     }
-    wait_until(response, UI_WAIT_SECONDS, [sources](Response& reply)
+    (*response)["selection"] = ids_as_llsd(sources);
+    if (delete_finished(sources))
     {
-        reply["selection"] = ids_as_llsd(sources);
-        if (delete_finished(sources))
-        {
-            set_result(reply, "completed");
-            return true;
-        }
-        return false;
-    }, [sources](Response& reply)
-    {
-        reply["selection"] = ids_as_llsd(sources);
-        bool any_present = false;
-        for (const LLUUID& id : sources)
-        {
-            if (object_present(id))
-            {
-                any_present = true;
-                break;
-            }
-        }
-        set_result(reply, any_present ? "incomplete" : "dispatched",
-                   "delete answer ran and the result is not yet visible");
-        if (any_present)
-        {
-            reply["message"] = INCOMPLETE_LIST_MESSAGE;
-        }
-    });
+        set_result(*response, "completed");
+        return;
+    }
+    set_result(*response, "dispatched", "delete answer ran and the result is not yet visible");
 }
 
 static void run_named_menu_write(LLSD const& data,
@@ -2751,7 +3112,7 @@ static void run_named_menu_write(LLSD const& data,
             set_result(reply, "dispatched", "write ran and the result is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 
@@ -2921,7 +3282,7 @@ void LLInventoryListener::renameObject(LLSD const &data)
             set_result(reply, "dispatched", "rename ran and the result is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 
@@ -2948,12 +3309,14 @@ void LLInventoryListener::createFolder(LLSD const &data)
         }
         auto report_create_stop = [&]()
         {
+            const LLUUID dest = folder_id.notNull() ? folder_id : gInventory.getRootFolderID();
+            reply["folder_id"] = dest;
             if (job->created_id.notNull())
             {
                 reply["created_id"] = job->created_id;
                 reply["name"] = object_info(job->created_id)["name"];
-                reply["next_step"] = "rename";
             }
+            reply["next_step"] = "rename";
             set_result(reply, "dispatched", "create ran and the result is not yet visible");
         };
         if (reject_open_continuation(reply))
@@ -3033,7 +3396,8 @@ void LLInventoryListener::createFolder(LLSD const &data)
         }
         if (job->created_id.isNull())
         {
-            return false;
+            report_create_stop();
+            return true;
         }
         const LLUUID created = job->created_id;
         reply["created_id"] = created;
@@ -3087,10 +3451,12 @@ void LLInventoryListener::createFolder(LLSD const &data)
             return true;
         }
         return false;
-    }, [job, name](Response& reply)
+    }, [job, name, folder_id](Response& reply)
     {
         if (job->created)
         {
+            const LLUUID dest = folder_id.notNull() ? folder_id : gInventory.getRootFolderID();
+            reply["folder_id"] = dest;
             if (job->created_id.notNull())
             {
                 reply["created_id"] = job->created_id;
@@ -3100,12 +3466,12 @@ void LLInventoryListener::createFolder(LLSD const &data)
                     set_result(reply, "completed");
                     return;
                 }
-                reply["next_step"] = "rename";
             }
+            reply["next_step"] = "rename";
             set_result(reply, "dispatched", "create ran and the result is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 
@@ -3209,6 +3575,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
                     return true;
                 }
                 const bool accepted = answer_accepts(answer, note);
+                const std::set<LLUUID> before_answer = visible_notification_ids();
                 note->respond(answer);
                 leapReleasePrompt(note->id());
                 sContinuation = Continuation();
@@ -3216,6 +3583,19 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
                 {
                     set_result(reply, "completed", "delete cancelled");
                     reply["selection"] = ids_as_llsd(*sources);
+                    return true;
+                }
+                LLNotificationPtr next = first_new_notification(before_answer);
+                if (next)
+                {
+                    if (!claim_continuation(next, "Delete", *sources, LLUUID::null))
+                    {
+                        set_result(reply, "rejected", "inventory prompt is open");
+                        reply["continuation_id"] = sContinuation.continuation_id;
+                        reply["notification_uuid"] = sContinuation.notification_id;
+                        return true;
+                    }
+                    fill_awaiting(reply, next);
                     return true;
                 }
             }
@@ -3241,7 +3621,7 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
             set_result(reply, "dispatched", "delete ran and the result is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 
@@ -3350,7 +3730,7 @@ static void run_clipboard_write(LLSD const& data, const char* action_id, bool cu
             set_result(reply, "dispatched", "write ran and the result is not yet visible");
             return;
         }
-        set_result(reply, "rejected", "timeout");
+        set_result(reply, "rejected", "not ready");
     });
 }
 
@@ -3577,4 +3957,194 @@ bool LLFilteredCollector::checkagainstLinks(LLInventoryCategory *cat, LLInventor
     if (!is_link && (mLinkFilter == ONLY_LINKS))
         return false;
     return true;
+}
+
+void LLInventoryListener::getLinkReplaceState(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    std::string reason;
+    LLFloaterLinkReplace* floater = find_link_replace(reason);
+    if (!floater)
+    {
+        set_result(response, "rejected", reason);
+        return;
+    }
+    fill_link_replace_state(response, floater);
+    set_result(response, "completed");
+}
+
+void LLInventoryListener::setLinkReplaceSource(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
+    std::string reason;
+    LLFloaterLinkReplace* floater = find_link_replace(reason);
+    if (!floater)
+    {
+        set_result(response, "rejected", reason);
+        return;
+    }
+    const LLUUID item_id(data["item_id"].asUUID());
+    if (!require_user_item(response, item_id))
+    {
+        return;
+    }
+    if (!floater->assignItem(true, item_id, reason))
+    {
+        set_result(response, "rejected", reason);
+        return;
+    }
+    fill_link_replace_state(response, floater);
+    set_result(response, "completed");
+}
+
+void LLInventoryListener::setLinkReplaceTarget(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
+    std::string reason;
+    LLFloaterLinkReplace* floater = find_link_replace(reason);
+    if (!floater)
+    {
+        set_result(response, "rejected", reason);
+        return;
+    }
+    const LLUUID item_id(data["item_id"].asUUID());
+    if (!require_user_item(response, item_id))
+    {
+        return;
+    }
+    if (!floater->assignItem(false, item_id, reason))
+    {
+        set_result(response, "rejected", reason);
+        return;
+    }
+    fill_link_replace_state(response, floater);
+    set_result(response, "completed");
+}
+
+void LLInventoryListener::setLinkReplaceDeleteOnly(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
+    if (!data.has("enabled") || !data["enabled"].isBoolean())
+    {
+        set_result(response, "rejected", "enabled is missing");
+        return;
+    }
+    std::string reason;
+    LLFloaterLinkReplace* floater = find_link_replace(reason);
+    if (!floater)
+    {
+        set_result(response, "rejected", reason);
+        return;
+    }
+    if (!floater->setDeleteOnly(data["enabled"].asBoolean(), reason))
+    {
+        set_result(response, "rejected", reason);
+        return;
+    }
+    fill_link_replace_state(response, floater);
+    set_result(response, "completed");
+}
+
+void LLInventoryListener::refreshLinkReplace(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
+    std::string reason;
+    LLFloaterLinkReplace* floater = find_link_replace(reason);
+    if (!floater)
+    {
+        set_result(response, "rejected", reason);
+        return;
+    }
+    if (!floater->refreshCount(reason))
+    {
+        set_result(response, "rejected", reason);
+        return;
+    }
+    fill_link_replace_state(response, floater);
+    set_result(response, "completed");
+}
+
+void LLInventoryListener::startLinkReplace(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
+    std::string reason;
+    LLFloaterLinkReplace* floater = find_link_replace(reason);
+    if (!floater)
+    {
+        set_result(response, "rejected", reason);
+        return;
+    }
+    const std::set<LLUUID> before = visible_notification_ids();
+    PromptExpect expect("inventory");
+    if (!floater->startReplace(reason))
+    {
+        set_result(response, "rejected", reason);
+        fill_link_replace_state(response, floater);
+        return;
+    }
+    LLNotificationPtr note = first_new_notification(before);
+    if (note && note->getName() == "ConfirmReplaceLink")
+    {
+        if (!claim_continuation(note, "Replace Links", uuid_vec_t(), LLUUID::null))
+        {
+            set_result(response, "rejected", "inventory prompt is open");
+            response["continuation_id"] = sContinuation.continuation_id;
+            response["notification_uuid"] = sContinuation.notification_id;
+            return;
+        }
+        sContinuation.floater = floater->getHandle();
+        sContinuation.source_id = floater->snapshotState()["source_id"].asUUID();
+        sContinuation.target_id = floater->snapshotState()["target_id"].asUUID();
+        sContinuation.delete_only = floater->snapshotState()["delete_only"].asBoolean();
+        sContinuation.input_revision = floater->getInputRevision();
+        fill_awaiting(response, note);
+        fill_link_replace_state(response, floater);
+        return;
+    }
+    fill_link_replace_state(response, floater);
+    set_result(response, "dispatched");
+}
+
+void LLInventoryListener::stopLinkReplace(LLSD const &data)
+{
+    Response response(LLSD(), data);
+    if (reject_open_continuation(response))
+    {
+        return;
+    }
+    std::string reason;
+    LLFloaterLinkReplace* floater = find_link_replace(reason);
+    if (!floater)
+    {
+        set_result(response, "rejected", reason);
+        return;
+    }
+    if (!floater->stopReplace(reason))
+    {
+        set_result(response, "rejected", reason);
+        fill_link_replace_state(response, floater);
+        return;
+    }
+    fill_link_replace_state(response, floater);
+    set_result(response, "completed");
 }

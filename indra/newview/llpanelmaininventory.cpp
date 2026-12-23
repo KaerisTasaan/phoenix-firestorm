@@ -1022,6 +1022,10 @@ void LLPanelMainInventory::onClearSearch()
         //mActivePanel->setFilterLinks(LLInventoryFilter::FILTERLINK_INCLUDE_LINKS);
         setFilterSubString(LLStringUtil::null);
         // </FS:Ansariel>
+        if (mActivePanel->getFilter().getFilterTypes() & LLInventoryFilter::FILTERTYPE_UUID)
+        {
+            mActivePanel->getFilter().exitFindAllLinksMode();
+        }
     }
 
     if (LLFloaterInventoryFinder* finder = getFinder())
