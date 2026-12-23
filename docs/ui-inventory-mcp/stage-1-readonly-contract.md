@@ -18,7 +18,7 @@ These commands keep the shipped payload and reply shape:
 Pump `LLInventory`:
 
 - `openPanel`
-- `getUIState` with `max_rows`
+- `getUIState` with `max_rows` and optional `cursor`
 - `getRoot`
 - `getUserItemsInfo` with `item_ids`
 - `getUserDirectDescendants` with `folder_id`, optional `limit`, optional `cursor`
@@ -34,13 +34,20 @@ Pump `LLInventory`:
 - `closeMenu` with optional `menu_token`
 - `continueAction` with `continuation_id`, optional `arguments`
 - `renameObject` with `object_id`, `name`, optional `arguments`
-- `createFolder` with `name`, optional `folder_id`, optional `arguments`
+- `createFolder` with `name` and optional `folder_id`
 - `deleteSelection` with optional `arguments`
 - `copySelection`, `cutSelection`
 - `pasteInto`, `pasteLinkInto` with `folder_id`
 - `protectFolder`, `unprotectFolder` with `folder_id`
 - `getPermissions` with `object_id`
 - `resolveLink` with `object_id`
+- `getLinkReplaceState`
+- `setLinkReplaceSource` with `item_id`
+- `setLinkReplaceTarget` with `item_id`
+- `setLinkReplaceDeleteOnly` with `enabled`
+- `refreshLinkReplace`
+- `startLinkReplace`
+- `stopLinkReplace`
 
 Scoped commands reject a Library UUID. Shipped reads stay unscoped.
 
@@ -49,7 +56,7 @@ Scoped commands reject a Library UUID. Shipped reads stay unscoped.
 - Pump `LLPanelLogin`: `commitLogin`
 - Pump `LLStartUp`: `getStartupState`, `waitReady` with optional `timeout_seconds`
 - Pump `LLAppViewer`: `userQuit`, `continueQuit` with `continuation_id`. Shipped `requestQuit` and `forceQuit` stay. `continueQuit` rejects a missing `continuation_id` and an out-of-range `option`, and keeps the continuation.
-- Pump `LLAgent`: `setAutorespond` with `enabled`, `setUnavailable` with `enabled`, `setAutorespondReply` with `message`. Each command rejects a viewer that is not ready. `setAutorespond` and `setUnavailable` reject a missing `enabled`. `setAutorespondReply` rejects a missing `message`. While Unavailable is on, an incoming IM uses the Unavailable reply.
+- Pump `LLAgent`: `setAutorespond` with `enabled`, `setUnavailable` with `enabled`, `setAutorespondReply` with `message`, `setUnavailableReply` with `message`, `getRlvSaved`, `getRlvLive`, `setRlvSaved` with `enabled`. Each write rejects a viewer that is not ready. `setAutorespond` and `setUnavailable` reject a missing `enabled`. `setAutorespondReply` and `setUnavailableReply` reject a missing `message`. `setUnavailableReply` writes `DoNotDisturbModeResponse` and sets `DoNotDisturbResponseChanged` when the text differs from the localized default. `getRlvSaved` returns the Global `RestrainedLove` save value. `getRlvLive` returns `RlvHandler::isEnabled()`. `setRlvSaved` writes `RestrainedLove` and returns the save value. While Unavailable is on, an incoming IM uses the Unavailable reply.
 - Pump `LLNotifications`: `listChannelNotifications` with `channel`, `respondWithReply` with `uuid`. `respond`, `respondWithReply`, and a `forward` listener with `respond` set refuse a prompt owned by inventory or quit. A `forward` listener with `respond` set also leaves a new prompt open while inventory or quit is claiming it. `respondWithReply` returns `stale` when the notification is not open.
 
 ## Reply result
@@ -67,7 +74,7 @@ Every new command reply carries `result`:
 
 An `awaiting_input` reply holds `continuation_id` and the notification UUID.
 
-`continueAction` binds the live notification, stage, default list panel, tab, relevant UUIDs, and clipboard generation and mode when the stage is paste. It rechecks those facts before the answer. A mismatch returns `stale` and keeps the continuation while the prompt stays open. An answer that selects no prompt button returns `rejected` and keeps the continuation. After a paste answer that proceeds, the reply uses the same paste observation as a paste with no prompt.
+`continueAction` binds the live notification, stage, default list panel, tab, relevant UUIDs, and clipboard generation and mode when the stage is paste. A Replace Links continuation binds the floater instance, source UUID, target UUID, delete-only mode, and input revision. It rechecks those facts before the answer. A mismatch returns `stale` and keeps the continuation while the prompt stays open. A Replace Links Yes answer returns `dispatched`. A Replace Links No answer returns `completed`. An answer that selects no prompt button returns `rejected` and keeps the continuation. After a paste answer that proceeds, the reply uses the same paste observation as a paste with no prompt.
 
 Paste uses this message: Paste complete but may be partial, inspect results to check outcome.
 

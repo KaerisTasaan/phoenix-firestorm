@@ -92,7 +92,20 @@ public:
 
     virtual bool tick();
 
+    LLSD snapshotState() const;
+    bool assignItem(bool source, const LLUUID& item_id, std::string& reason);
+    bool setDeleteOnly(bool enabled, std::string& reason);
+    bool refreshCount(std::string& reason);
+    bool startReplace(std::string& reason);
+    bool stopReplace(std::string& reason);
+    U32 getInputRevision() const { return mInputRevision; }
+    bool inputsMatch(const LLUUID& source, const LLUUID& target, bool delete_only, U32 revision) const;
+    bool isBusy() const;
+
 private:
+    void bumpInputRevision();
+    void finishIfIdle();
+    bool dropAllowed(LLInventoryItem* item, std::string& reason) const;
     void checkEnableStart();
     void onStartClicked();
     void onStartClickedResponse(const LLSD& notification, const LLSD& response);
@@ -126,6 +139,9 @@ private:
     LLInventoryModel::item_array_t  mRemainingInventoryItems;
     bool mDeleteOnly;// <FS:Beq> FIRE-17695 - Delete links capability
     bool mStopRequested;
+    bool mRunning;
+    U32 mInputRevision;
+    U32 mConfirmRevision;
 };
 
 #endif // LL_FLOATERLINKREPLACE_H

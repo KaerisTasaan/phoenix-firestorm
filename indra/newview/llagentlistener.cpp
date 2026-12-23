@@ -149,6 +149,22 @@ LLAgentListener::LLAgentListener(LLAgent &agent)
         "Set the Autorespond reply text. [\"message\"] is required. Return the live message.",
         &LLAgentListener::setAutorespondReply,
         llsd::map("reply", LLSD()));
+    add("setUnavailableReply",
+        "Set the Unavailable reply text. [\"message\"] is required. Return the stored text.",
+        &LLAgentListener::setUnavailableReply,
+        llsd::map("reply", LLSD()));
+    add("getRlvSaved",
+        "Return the saved RestrainedLove setting.",
+        &LLAgentListener::getRlvSaved,
+        llsd::map("reply", LLSD()));
+    add("getRlvLive",
+        "Return the live RLV enable flag.",
+        &LLAgentListener::getRlvLive,
+        llsd::map("reply", LLSD()));
+    add("setRlvSaved",
+        "Write the saved RestrainedLove setting. [\"enabled\"] is required. Return the saved value.",
+        &LLAgentListener::setRlvSaved,
+        llsd::map("reply", LLSD()));
     // </FS>
     add("getGroups",
         "Send information about the agent's groups on [\"reply\"]:\n"
@@ -987,5 +1003,80 @@ void LLAgentListener::setAutorespondReply(LLSD const& event_data)
         message != LLTrans::getString("AutoResponseModeDefault"));
     response["result"] = "completed";
     response["message"] = gSavedPerAccountSettings.getString("FSAutorespondModeResponse");
+}
+
+void LLAgentListener::setUnavailableReply(LLSD const& event_data)
+{
+    Response response(LLSD(), event_data);
+    if (reject_until_ready(response))
+    {
+        return;
+    }
+    if (!event_data.has("message") || !event_data["message"].isString())
+    {
+        response["result"] = "rejected";
+        response["reason"] = "message is missing";
+        return;
+    }
+    const std::string message = event_data["message"].asString();
+    gSavedPerAccountSettings.setString("DoNotDisturbModeResponse", message);
+    gSavedPerAccountSettings.setBOOL(
+        "DoNotDisturbResponseChanged",
+        message != LLTrans::getString("DoNotDisturbModeResponseDefault"));
+    response["result"] = "completed";
+    response["message"] = gSavedPerAccountSettings.getString("DoNotDisturbModeResponse");
+}
+
+void LLAgentListener::getRlvSaved(LLSD const& event_data)
+{
+    Response response(LLSD(), event_data);
+    LLControlVariable* control = gSavedSettings.getControl("RestrainedLove");
+    if (!control || !control->getSaveValue().isBoolean())
+    {
+        response["result"] = "rejected";
+        response["reason"] = "RestrainedLove control is missing or invalid";
+        return;
+    }
+    response["result"] = "completed";
+    response["rlv_saved"] = control->getSaveValue().asBoolean();
+}
+
+void LLAgentListener::getRlvLive(LLSD const& event_data)
+{
+    Response response(LLSD(), event_data);
+    response["result"] = "completed";
+    response["rlv_live"] = rlv_handler_t::isEnabled();
+}
+
+void LLAgentListener::setRlvSaved(LLSD const& event_data)
+{
+    Response response(LLSD(), event_data);
+    if (reject_until_ready(response))
+    {
+        return;
+    }
+    bool enabled = false;
+    if (!read_enabled(event_data, response, enabled))
+    {
+        return;
+    }
+    LLControlVariable* control = gSavedSettings.getControl("RestrainedLove");
+    if (!control || !control->getSaveValue().isBoolean())
+    {
+        response["result"] = "rejected";
+        response["reason"] = "RestrainedLove control is missing or invalid";
+        return;
+    }
+    gSavedSettings.setBOOL("RestrainedLove", enabled);
+    const bool saved = control->getSaveValue().asBoolean();
+    if (saved != enabled)
+    {
+        response["result"] = "rejected";
+        response["reason"] = "saved value does not match the request";
+        response["rlv_saved"] = saved;
+        return;
+    }
+    response["result"] = "completed";
+    response["rlv_saved"] = saved;
 }
 // </FS>

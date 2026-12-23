@@ -1465,6 +1465,18 @@ void LLInventoryFilter::setShowFolderState(EFolderShow state)
     }
 }
 
+void LLInventoryFilter::exitFindAllLinksMode()
+{
+    if (!(mFilterOps.mFilterTypes & FILTERTYPE_UUID))
+    {
+        return;
+    }
+    mFilterOps = mBackupFilterOps;
+    mFilterOps.mFilterTypes &= ~FILTERTYPE_UUID;
+    mFilterOps.mFilterUUID = LLUUID::null;
+    setModified(FILTER_RESTART);
+}
+
 void LLInventoryFilter::setFindAllLinksMode(const std::string &search_name, const LLUUID& search_id)
 {
     // Save a copy of settings so that we will be able to restore it later

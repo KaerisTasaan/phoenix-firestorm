@@ -45,7 +45,11 @@ LLFloaterLinkReplace::LLFloaterLinkReplace(const LLSD& key)
     mTargetUUID(LLUUID::null),
     mBatchSize(gSavedSettings.getU32("LinkReplaceBatchSize")),
     mActiveItems(0),
-    mDeleteOnly(false) // <FS:Ansariel> FIRE-17695 - Delete links capability
+    mDeleteOnly(false), // <FS:Ansariel> FIRE-17695 - Delete links capability
+    mStopRequested(false),
+    mRunning(false),
+    mInputRevision(0),
+    mConfirmRevision(0)
 {
     mEventTimer.stop();
 
@@ -101,13 +105,23 @@ void LLFloaterLinkReplace::onOpen(const LLSD& key)
 
 void LLFloaterLinkReplace::onSourceItemDrop(const LLUUID& source_item_id)
 {
+    if (isBusy())
+    {
+        return;
+    }
     mSourceUUID = source_item_id;
+    bumpInputRevision();
     checkEnableStart();
 }
 
 void LLFloaterLinkReplace::onTargetItemDrop(const LLUUID& target_item_id)
 {
+    if (isBusy())
+    {
+        return;
+    }
     mTargetUUID = target_item_id;
+    bumpInputRevision();
     checkEnableStart();
 }
 
@@ -125,6 +139,7 @@ void LLFloaterLinkReplace::onDeleteOnlyToggle()
         mTargetEditor->setItem(nullptr);
         mTargetUUID.setNull();
     }
+    bumpInputRevision();
     checkEnableStart();
 }
 // </FS:Beq>
@@ -168,6 +183,10 @@ void LLFloaterLinkReplace::checkEnableStart()
 
 void LLFloaterLinkReplace::onStartClicked()
 {
+    if (isBusy())
+    {
+        return;
+    }
     LL_INFOS() << "Starting inventory link replace" << LL_ENDL;
     // <FS:Beq> FIRE-17695 - option to bulk delete links.
     // if (mSourceUUID.isNull() || mTargetUUID.isNull())
@@ -211,6 +230,7 @@ void LLFloaterLinkReplace::onStartClicked()
             LLSD args;
             args["TYPE"] = LLWearableType::getInstance()->getTypeName(source_item->getWearableType());
             params.substitutions(args);
+            mConfirmRevision = mInputRevision;
             LLNotifications::instance().add(params);
         }
     }
@@ -222,6 +242,10 @@ void LLFloaterLinkReplace::onStartClicked()
 
 void LLFloaterLinkReplace::onStartClickedResponse(const LLSD& notification, const LLSD& response)
 {
+    if (!getVisible() || mConfirmRevision != mInputRevision)
+    {
+        return;
+    }
 
     if (LLNotificationsUtil::getSelectedOption(notification, response) == 0)
     {
@@ -253,6 +277,7 @@ void LLFloaterLinkReplace::onStartClickedResponse(const LLSD& notification, cons
                 mRefreshBtn->setEnabled(false);
                 mStopBtn->setEnabled(true);
                 mStopRequested = false;
+                mRunning = true;
 
                 mEventTimer.start();
                 tick();
@@ -371,32 +396,68 @@ void LLFloaterLinkReplace::itemRemovedCallback(LLHandle<LLFloaterLinkReplace> fl
 
 void LLFloaterLinkReplace::decreaseOpenItemCount()
 {
-    mActiveItems--;
-    mRemainingItems--;
+    if (mActiveItems > 0)
+    {
+        mActiveItems--;
+    }
+    if (mRemainingItems > 0)
+    {
+        mRemainingItems--;
+    }
 
-    if (mRemainingItems <= 0 || mStopRequested)
+    if (mStopRequested)
     {
-        mRemainingItems = 0;
         mRemainingInventoryItems.clear();
-        mStatusText->setText(getString("ReplaceFinished"));
-        mStartBtn->setEnabled(true);
-        mRefreshBtn->setEnabled(true);
-        mStopBtn->setEnabled(false);
+        mRemainingItems = 0;
         mEventTimer.stop();
-        LL_INFOS() << "Inventory link replace finished." << LL_ENDL;
+        finishIfIdle();
+        return;
     }
-    else
+
+    if (mRemainingItems <= 0 && mRemainingInventoryItems.empty())
     {
-        LLStringUtil::format_map_t args;
-        args["NUM"] = llformat("%d", mRemainingItems);
-        mStatusText->setText(getString("ItemsRemaining", args));
-        LL_DEBUGS() << "Inventory link replace: " << mRemainingItems << " links remaining..." << LL_ENDL;
+        mEventTimer.stop();
+        finishIfIdle();
+        return;
     }
+
+    LLStringUtil::format_map_t args;
+    args["NUM"] = llformat("%d", mRemainingItems);
+    mStatusText->setText(getString("ItemsRemaining", args));
+    LL_DEBUGS() << "Inventory link replace: " << mRemainingItems << " links remaining..." << LL_ENDL;
+}
+
+void LLFloaterLinkReplace::finishIfIdle()
+{
+    if (mActiveItems > 0)
+    {
+        return;
+    }
+    mRemainingItems = 0;
+    mRemainingInventoryItems.clear();
+    mRunning = false;
+    mStopRequested = false;
+    mStatusText->setText(getString("ReplaceFinished"));
+    mStartBtn->setEnabled(true);
+    mRefreshBtn->setEnabled(true);
+    mStopBtn->setEnabled(false);
+    mEventTimer.stop();
+    checkEnableStart();
+    LL_INFOS() << "Inventory link replace finished." << LL_ENDL;
 }
 
 bool LLFloaterLinkReplace::tick()
 {
     LL_DEBUGS() << "Calling tick - remaining items = " << mRemainingInventoryItems.size() << LL_ENDL;
+
+    if (mStopRequested)
+    {
+        mRemainingInventoryItems.clear();
+        mRemainingItems = 0;
+        mEventTimer.stop();
+        finishIfIdle();
+        return false;
+    }
 
     LLInventoryModel::item_array_t current_batch;
 
@@ -412,13 +473,14 @@ bool LLFloaterLinkReplace::tick()
         mRemainingInventoryItems.pop_back();
     }
     processBatch(current_batch);
+    finishIfIdle();
 
     return false;
 }
 
 void LLFloaterLinkReplace::processBatch(LLInventoryModel::item_array_t items)
 {
-    const LLViewerInventoryItem* target_item = gInventory.getItem(mTargetUUID);
+    const LLViewerInventoryItem* target_item = mDeleteOnly ? nullptr : gInventory.getItem(mTargetUUID);
     const LLUUID cof_folder_id = gInventory.findCategoryUUIDForType(LLFolderType::FT_CURRENT_OUTFIT);
     const LLUUID outfit_folder_id = gInventory.findCategoryUUIDForType(LLFolderType::FT_MY_OUTFITS);
 
@@ -429,7 +491,14 @@ void LLFloaterLinkReplace::processBatch(LLInventoryModel::item_array_t items)
         if (mStopRequested)
         {
             decreaseOpenItemCount();
-            break;
+            continue;
+        }
+        if (!mDeleteOnly && !target_item)
+        {
+            mStatusText->setText(getString("TargetNotFound"));
+            mStopRequested = true;
+            decreaseOpenItemCount();
+            continue;
         }
         else if (source_item->getParentUUID() != cof_folder_id)
         {
@@ -455,7 +524,7 @@ void LLFloaterLinkReplace::processBatch(LLInventoryModel::item_array_t items)
 
             bool is_outfit_folder = gInventory.isObjectDescendentOf(source_item->getParentUUID(), outfit_folder_id);
             // If either the new or old item in the COF is a wearable, we need to update wearable ordering after the link has been replaced
-            bool needs_wearable_ordering_update = (is_outfit_folder && source_item->getType() == LLAssetType::AT_CLOTHING) || (!mDeleteOnly && target_item->getType() == LLAssetType::AT_CLOTHING);
+            bool needs_wearable_ordering_update = (is_outfit_folder && source_item->getType() == LLAssetType::AT_CLOTHING) || (!mDeleteOnly && target_item && target_item->getType() == LLAssetType::AT_CLOTHING);
 
             LL_DEBUGS() << "is_outfit_folder = " << (is_outfit_folder ? "true" : "false") << LL_NEWLINE
                 << "needs_wearable_ordering_update = " << (needs_wearable_ordering_update ? "true" : "false") << LL_ENDL;
@@ -494,7 +563,208 @@ void LLFloaterLinkReplace::processBatch(LLInventoryModel::item_array_t items)
 }
 
 
-//////////////////////////////////////////////////////////////////////////////
+void LLFloaterLinkReplace::bumpInputRevision()
+{
+    ++mInputRevision;
+}
+
+bool LLFloaterLinkReplace::isBusy() const
+{
+    return mRunning || mActiveItems > 0 || mStopRequested;
+}
+
+bool LLFloaterLinkReplace::inputsMatch(const LLUUID& source, const LLUUID& target, bool delete_only, U32 revision) const
+{
+    return mSourceUUID == source && mTargetUUID == target && mDeleteOnly == delete_only && mInputRevision == revision;
+}
+
+LLSD LLFloaterLinkReplace::snapshotState() const
+{
+    LLSD state;
+    state["source_id"] = mSourceUUID.isNull() ? LLSD() : LLSD(mSourceUUID);
+    state["target_id"] = mTargetUUID.isNull() ? LLSD() : LLSD(mTargetUUID);
+    state["delete_only"] = mDeleteOnly;
+    state["status_text"] = mStatusText ? mStatusText->getText() : "";
+    state["start_enabled"] = mStartBtn && mStartBtn->getEnabled();
+    state["stop_enabled"] = mStopBtn && mStopBtn->getEnabled();
+    state["refresh_enabled"] = mRefreshBtn && mRefreshBtn->getEnabled();
+    state["input_revision"] = static_cast<S32>(mInputRevision);
+    if (mStopRequested)
+    {
+        state["lifecycle"] = "stopping";
+    }
+    else if (isBusy())
+    {
+        state["lifecycle"] = "running";
+    }
+    else
+    {
+        state["lifecycle"] = "idle";
+    }
+    return state;
+}
+
+namespace
+{
+    bool item_in_user_inventory(const LLUUID& id)
+    {
+        if (id.isNull())
+        {
+            return false;
+        }
+        const LLUUID root = gInventory.getRootFolderID();
+        return id == root || gInventory.isObjectDescendentOf(id, root);
+    }
+
+    bool link_replace_drop_allowed(LLInventoryItem* item, std::string& reason)
+    {
+        if (!item)
+        {
+            reason = "item is missing";
+            return false;
+        }
+        if (!item_in_user_inventory(item->getUUID()))
+        {
+            reason = "Library and non-user Inventory UUIDs are out of scope";
+            return false;
+        }
+        const LLUUID linked = item->getLinkedUUID();
+        if (linked.notNull() && gInventory.getObject(linked) && !item_in_user_inventory(linked))
+        {
+            reason = "resolved item is out of user Inventory scope";
+            return false;
+        }
+        if (item->getType() == LLAssetType::AT_CATEGORY || item->getActualType() == LLAssetType::AT_LINK_FOLDER)
+        {
+            reason = "category and folder links are out of scope";
+            return false;
+        }
+        const bool linkable = LLAssetType::lookupCanLink(item->getType())
+            || (item->getType() == LLAssetType::AT_LINK && !gInventory.getObject(item->getLinkedUUID()));
+        if (!linkable)
+        {
+            reason = "item cannot be dropped on Replace Links";
+            return false;
+        }
+        return true;
+    }
+}
+
+bool LLFloaterLinkReplace::dropAllowed(LLInventoryItem* item, std::string& reason) const
+{
+    return link_replace_drop_allowed(item, reason);
+}
+
+bool LLFloaterLinkReplace::assignItem(bool source, const LLUUID& item_id, std::string& reason)
+{
+    if (isBusy())
+    {
+        reason = "Replace Links is busy";
+        return false;
+    }
+    if (!source && mDeleteOnly)
+    {
+        reason = "target assignment is refused in delete-only mode";
+        return false;
+    }
+    LLViewerInventoryItem* item = gInventory.getItem(item_id);
+    if (!dropAllowed(item, reason))
+    {
+        return false;
+    }
+    LLInventoryLinkReplaceDropTarget* editor = source ? mSourceEditor : mTargetEditor;
+    if (!editor)
+    {
+        reason = "drop target is missing";
+        return false;
+    }
+    editor->setItem(item);
+    if (source)
+    {
+        onSourceItemDrop(editor->getItemID());
+    }
+    else
+    {
+        onTargetItemDrop(editor->getItemID());
+    }
+    return true;
+}
+
+bool LLFloaterLinkReplace::setDeleteOnly(bool enabled, std::string& reason)
+{
+    if (isBusy())
+    {
+        reason = "Replace Links is busy";
+        return false;
+    }
+    if (!mDeleteOnlyToggle)
+    {
+        reason = "delete-only control is missing";
+        return false;
+    }
+    if (mDeleteOnlyToggle->getValue().asBoolean() != enabled)
+    {
+        mDeleteOnlyToggle->setValue(enabled);
+        onDeleteOnlyToggle();
+    }
+    return true;
+}
+
+bool LLFloaterLinkReplace::refreshCount(std::string& reason)
+{
+    if (isBusy())
+    {
+        reason = "Replace Links is busy";
+        return false;
+    }
+    checkEnableStart();
+    return true;
+}
+
+bool LLFloaterLinkReplace::startReplace(std::string& reason)
+{
+    if (isBusy())
+    {
+        reason = "Replace Links is busy";
+        return false;
+    }
+    if (!mStartBtn || !mStartBtn->getEnabled())
+    {
+        reason = "Start is disabled";
+        return false;
+    }
+    checkEnableStart();
+    if (!mStartBtn->getEnabled())
+    {
+        reason = "Start is disabled";
+        return false;
+    }
+    if (!mDeleteOnly)
+    {
+        const LLUUID target_item_id = gInventory.getLinkedItemID(mTargetUUID);
+        LLViewerInventoryItem* target_item = gInventory.getItem(target_item_id);
+        if (!target_item)
+        {
+            reason = "target item is missing";
+            return false;
+        }
+    }
+    onStartClicked();
+    return true;
+}
+
+bool LLFloaterLinkReplace::stopReplace(std::string& reason)
+{
+    if (!mStopBtn || !mStopBtn->getEnabled())
+    {
+        reason = "Stop is disabled";
+        return false;
+    }
+    onStopClicked();
+    return true;
+}
+
+////////////////////////////////////////////////////////////////////////////
 // LLInventoryLinkReplaceDropTarget
 
 static LLDefaultChildRegistry::Register<LLInventoryLinkReplaceDropTarget> r("inventory_link_replace_drop_target");
@@ -506,13 +776,18 @@ bool LLInventoryLinkReplaceDropTarget::handleDragAndDrop(S32 x, S32 y, MASK mask
                                                            std::string& tooltip_msg)
 {
     LLInventoryItem* item = (LLInventoryItem*)cargo_data;
+    std::string reason;
+    bool busy = false;
+    for (LLView* view = getParent(); view; view = view->getParent())
+    {
+        if (LLFloaterLinkReplace* floater = dynamic_cast<LLFloaterLinkReplace*>(view))
+        {
+            busy = floater->isBusy();
+            break;
+        }
+    }
 
-    if (cargo_type >= DAD_TEXTURE && cargo_type <= DAD_LINK &&
-        item && item->getActualType() != LLAssetType::AT_LINK_FOLDER && item->getType() != LLAssetType::AT_CATEGORY &&
-        (
-            LLAssetType::lookupCanLink(item->getType()) ||
-            (item->getType() == LLAssetType::AT_LINK && !gInventory.getObject(item->getLinkedUUID())) // Broken Link!
-        ))
+    if (!busy && cargo_type >= DAD_TEXTURE && cargo_type <= DAD_LINK && link_replace_drop_allowed(item, reason))
     {
         if (drop)
         {

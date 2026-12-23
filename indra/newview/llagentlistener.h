@@ -74,6 +74,10 @@ private:
     void setAutorespond(LLSD const& event_data);
     void setUnavailable(LLSD const& event_data);
     void setAutorespondReply(LLSD const& event_data);
+    void setUnavailableReply(LLSD const& event_data);
+    void getRlvSaved(LLSD const& event_data);
+    void getRlvLive(LLSD const& event_data);
+    void setRlvSaved(LLSD const& event_data);
     // </FS>
 
     LLViewerObject * findObjectClosestTo( const LLVector3 & position, bool sit_target = false ) const;
