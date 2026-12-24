@@ -4,5 +4,5 @@
     "context": ".."
   },
   "install": "bash .cursor/install.sh",
-  "start": "bash .cursor/start.sh"
+  "start": "bash /usr/local/lib/cloud-vm-start.sh"
 }

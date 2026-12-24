@@ -45,7 +45,13 @@ checkout_fork() {
     git -C "$root" checkout --detach origin/fork
 }
 
-mkdir -p "$SRC_ROOT" "$HOME/.config" "$(dirname "$BUILD_LOG")" /opt
+mkdir -p "$SRC_ROOT" "$HOME/.config" "$(dirname "$BUILD_LOG")" /opt /usr/local/lib
+
+if [[ ! -f "$FIRESTORM_ROOT/.cursor/start.sh" ]]; then
+    printf 'Start script is missing before the fork checkout.\n' >&2
+    exit 1
+fi
+install -m 0755 "$FIRESTORM_ROOT/.cursor/start.sh" /usr/local/lib/cloud-vm-start.sh
 
 if ! command -v pulseaudio >/dev/null || ! command -v python3.11 >/dev/null; then
     apt-get update

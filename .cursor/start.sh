@@ -46,3 +46,12 @@ if ! (echo >/dev/tcp/127.0.0.1/8000) >/dev/null 2>&1; then
         --stateful \
         >"$GATEWAY_LOG" 2>&1 &
 fi
+
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if (echo >/dev/tcp/127.0.0.1/8000) >/dev/null 2>&1; then
+        exit 0
+    fi
+    sleep 1
+done
+printf 'Inventory gateway did not listen on port 8000.\n' >&2
+exit 1
