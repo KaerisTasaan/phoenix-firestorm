@@ -13,7 +13,7 @@ BUILD_VARIABLES_COMMIT="c17312d38377c003977cf5b6dcc83c6042eba194"
 AUTOBUILD_ROOT="${AUTOBUILD_ROOT:-$SRC_ROOT/autobuild}"
 AUTOBUILD_COMMIT="main"
 VENV_ROOT="${VENV_ROOT:-$HOME/.venvs/firestorm-build}"
-OUTLEAP_VENV="${OUTLEAP_VENV:-/opt/outleap}"
+OUTLEAP_VENV="${OUTLEAP_VENV:-$OUTLEAP_ROOT/.venv}"
 BUILD_LOG="${BUILD_LOG:-$HOME/.cache/firestorm-fork-releasefs-open-avx2.log}"
 CONFIGURE_FLAGS=(--avx2 --no-opensim --chan Releasex64)
 GO_VERSION="1.25.5"
@@ -26,7 +26,7 @@ checkout_fork() {
     git -C "$root" checkout --detach origin/fork
 }
 
-mkdir -p "$SRC_ROOT" "$HOME/.config" "$(dirname "$BUILD_LOG")" /opt /usr/local/lib
+mkdir -p "$SRC_ROOT" "$HOME/.config" "$(dirname "$BUILD_LOG")" /usr/local/lib
 
 if [[ ! -f "$FIRESTORM_ROOT/.cursor/start.sh" ]]; then
     printf 'Start script is missing before the fork checkout.\n' >&2
@@ -67,9 +67,7 @@ python -m pip install -r "$FIRESTORM_ROOT/requirements.txt"
 
 python3.11 -m venv "$OUTLEAP_VENV"
 "$OUTLEAP_VENV/bin/pip" install --upgrade pip
-"$OUTLEAP_VENV/bin/pip" install "$OUTLEAP_ROOT"
-ln -sfn "$OUTLEAP_VENV/bin/outleap-agent" /usr/local/bin/outleap-agent
-ln -sfn "$OUTLEAP_VENV/bin/firestorm-inventory-mcp" /usr/local/bin/firestorm-inventory-mcp
+"$OUTLEAP_VENV/bin/pip" install -e "$OUTLEAP_ROOT"
 
 if [[ ! -x /usr/local/go/bin/go ]] || ! /usr/local/go/bin/go version | grep -q "go${GO_VERSION} "; then
     curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tgz
@@ -113,7 +111,7 @@ EOF
     } 2>&1 | tee "$BUILD_LOG"
 )
 
-if [[ ! -x /usr/local/bin/firestorm-inventory-mcp ]]; then
+if [[ ! -x "$OUTLEAP_VENV/bin/firestorm-inventory-mcp" ]]; then
     printf 'firestorm-inventory-mcp is missing after install.\n' >&2
     exit 1
 fi

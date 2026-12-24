@@ -8,7 +8,7 @@ if ! pgrep -x pulseaudio >/dev/null; then
     pulseaudio --start --exit-idle-time=-1
 fi
 
-if [[ ! -x /usr/local/bin/firestorm-inventory-mcp ]]; then
+if [[ ! -x /agent/repos/outleap/.venv/bin/firestorm-inventory-mcp ]]; then
     printf 'firestorm-inventory-mcp is missing.\n' >&2
     exit 1
 fi
@@ -22,7 +22,7 @@ cat > "$GATEWAY_CONFIG" <<'EOF'
 {
   "mcpServers": {
     "inventory": {
-      "command": "/usr/local/bin/firestorm-inventory-mcp",
+      "command": "/agent/repos/outleap/.venv/bin/firestorm-inventory-mcp",
       "outputTransport": "streamableHttp",
       "stateful": true,
       "processSharing": "all",
