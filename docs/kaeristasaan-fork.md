@@ -29,7 +29,7 @@ Cursor starts agents from `master`. `master` must contain:
 - `.cursor/install.sh`
 - `.cursor/start.sh`
 
-`.cursor/install.sh` copies `.cursor/start.sh` to `/usr/local/lib/cloud-vm-start.sh`, then checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. Boot runs `/usr/local/lib/cloud-vm-start.sh`, which starts PulseAudio and the inventory gateway on port `8000`.
+`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. After the build it returns the Firestorm checkout to the commit install started on. Boot runs `.cursor/start.sh`, which starts PulseAudio and the inventory gateway on port `8000`.
 
 ## Related forks
 

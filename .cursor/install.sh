@@ -26,13 +26,8 @@ checkout_fork() {
     git -C "$root" checkout --detach origin/fork
 }
 
-mkdir -p "$SRC_ROOT" "$HOME/.config" "$(dirname "$BUILD_LOG")" /usr/local/lib
-
-if [[ ! -f "$FIRESTORM_ROOT/.cursor/start.sh" ]]; then
-    printf 'Start script is missing before the fork checkout.\n' >&2
-    exit 1
-fi
-install -m 0755 "$FIRESTORM_ROOT/.cursor/start.sh" /usr/local/lib/cloud-vm-start.sh
+mkdir -p "$SRC_ROOT" "$HOME/.config" "$(dirname "$BUILD_LOG")"
+START_COMMIT="$(git -C "$FIRESTORM_ROOT" rev-parse HEAD)"
 
 if ! command -v pulseaudio >/dev/null || ! command -v python3.11 >/dev/null; then
     apt-get update
@@ -110,6 +105,7 @@ EOF
         printf 'Completed: %s\n' "$(date --iso-8601=seconds)"
     } 2>&1 | tee "$BUILD_LOG"
 )
+git -C "$FIRESTORM_ROOT" checkout --detach "$START_COMMIT"
 
 if [[ ! -x "$OUTLEAP_VENV/bin/firestorm-inventory-mcp" ]]; then
     printf 'firestorm-inventory-mcp is missing after install.\n' >&2
@@ -122,7 +118,7 @@ fi
 
 printf 'Build environment ready.\n'
 printf 'Source: %s\n' "$FIRESTORM_ROOT"
-printf 'Firestorm fork: %s\n' "$(git -C "$FIRESTORM_ROOT" rev-parse HEAD)"
+printf 'Firestorm checkout: %s\n' "$(git -C "$FIRESTORM_ROOT" rev-parse HEAD)"
 printf 'Outleap fork: %s\n' "$(git -C "$OUTLEAP_ROOT" rev-parse HEAD)"
 printf 'Build variables: %s\n' "$BUILD_VARIABLES_ROOT"
 printf 'Autobuild: %s\n' "$("$VENV_ROOT/bin/autobuild" --version)"
