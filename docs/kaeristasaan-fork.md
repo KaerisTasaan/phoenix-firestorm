@@ -22,7 +22,9 @@ Do not move `fork` onto current `master`. The installed viewer is the release ta
 
 ## Cursor startup
 
-Cursor starts agents from `master`. `master` must contain:
+Cursor starts agents from `master`. Cursor reads `.cursor/environment.json` from `master`. `master` holds the origin Firestorm line. The Cursor startup files sit on `master` because Cursor requires those files on the default branch.
+
+`master` must contain:
 
 - `.cursor/environment.json`
 - `.cursor/Dockerfile`
@@ -30,6 +32,17 @@ Cursor starts agents from `master`. `master` must contain:
 - `.cursor/start.sh`
 
 `.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. After the build it returns the Firestorm checkout to the commit install started on. Boot runs `.cursor/start.sh`, which starts PulseAudio and the inventory gateway on port `8000`.
+
+A recurring check rebuilds this environment when a default branch of a repository in the environment has a new commit. A change on `phoenix-firestorm` `fork` or `outleap` `fork` leaves those default branches unchanged. That check then skips.
+
+When `fork` changes, trigger a build by hand:
+
+1. Open the [phoenix-firestorm environment](https://cursor.com/dashboard/cloud-agents/environments/e/d0d20174-daa1-11f1-8120-06b44be262b7).
+2. Select Trigger build.
+3. Wait until that build succeeds.
+4. Start a new agent. That agent boots the new snapshot. An agent that is already running keeps the old snapshot.
+
+Use Trigger build to put a new `fork` into the environment snapshot. Leave `master` as the origin Firestorm line plus the Cursor startup files.
 
 ## Related forks
 
