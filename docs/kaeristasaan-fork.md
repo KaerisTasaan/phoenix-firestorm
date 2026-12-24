@@ -18,7 +18,7 @@ The inventory MCP work lives on the `fork` branch. It does not live on `master`.
 - `master` is the original Firestorm line, plus the KaerisTasaan Cursor startup and this note. `master` can advance.
 - `fork` starts at `Firestorm_Release_7.2.5.81788` and holds all KaerisTasaan work.
 
-Do not move `fork` onto current `master`. Cursor install checks out `fork` and builds that viewer. If `master` advances, `fork` stays on the release tag.
+Do not move `fork` onto current `master`. The installed viewer is the release tag. If `master` advances, `fork` stays on that release tag.
 
 ## Cursor startup
 
