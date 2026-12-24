@@ -46,9 +46,9 @@ checkout_fork() {
 
 mkdir -p "$SRC_ROOT" "$HOME/.config" "$(dirname "$BUILD_LOG")" /opt
 
-if ! command -v pulseaudio >/dev/null; then
+if ! command -v pulseaudio >/dev/null || ! command -v python3.11 >/dev/null; then
     apt-get update
-    apt-get install -y --no-install-recommends pulseaudio
+    apt-get install -y --no-install-recommends pulseaudio python3.11 python3.11-venv
 fi
 
 checkout_fork "$FIRESTORM_ROOT"
