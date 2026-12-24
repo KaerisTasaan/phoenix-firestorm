@@ -29,22 +29,22 @@ cat > "$GATEWAY_CONFIG" <<'EOF'
   "mcpServers": {
     "inventory": {
       "command": "/usr/local/bin/firestorm-inventory-mcp",
+      "outputTransport": "streamableHttp",
+      "stateful": true,
       "processSharing": "all",
       "minProcesses": 1,
-      "maxProcesses": 1
+      "maxProcesses": 1,
+      "streamableHttpPath": "/mcp"
     }
-  }
+  },
+  "port": 8000,
+  "host": "127.0.0.1",
+  "logLevel": "info"
 }
 EOF
 
 if ! (echo >/dev/tcp/127.0.0.1/8000) >/dev/null 2>&1; then
-    nohup /usr/local/bin/supergateway \
-        --config "$GATEWAY_CONFIG" \
-        --outputTransport streamableHttp \
-        --port 8000 \
-        --streamableHttpPath /mcp \
-        --stateful \
-        >"$GATEWAY_LOG" 2>&1 &
+    nohup /usr/local/bin/supergateway --config "$GATEWAY_CONFIG" >"$GATEWAY_LOG" 2>&1 &
 fi
 
 for _ in 1 2 3 4 5 6 7 8 9 10; do
