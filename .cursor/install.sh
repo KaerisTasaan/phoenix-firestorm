@@ -16,7 +16,6 @@ VENV_ROOT="${VENV_ROOT:-$HOME/.venvs/firestorm-build}"
 OUTLEAP_VENV="${OUTLEAP_VENV:-/opt/outleap}"
 FIRESTORM_RELEASE_REF="Firestorm_Release_7.2.5.81788"
 BUILD_LOG="${BUILD_LOG:-$HOME/.cache/firestorm-fork-releasefs-open-avx2.log}"
-READY_FILE="${READY_FILE:-$HOME/.cache/cloud-vm-fork-install}"
 CONFIGURE_FLAGS=(--avx2 --no-opensim --chan Releasex64)
 BUILD_CACHE="$FIRESTORM_ROOT/build-linux-x86_64/CMakeCache.txt"
 GO_VERSION="1.25.5"
@@ -161,14 +160,14 @@ if [[ -z "$VIEWER_BIN" ]]; then
     printf 'Fork viewer binary is missing after the build.\n' >&2
     exit 1
 fi
-
-{
-    printf 'firestorm_commit=%s\n' "$(git -C "$FIRESTORM_ROOT" rev-parse HEAD)"
-    printf 'outleap_commit=%s\n' "$(git -C "$OUTLEAP_ROOT" rev-parse HEAD)"
-    printf 'viewer=%s\n' "$VIEWER_BIN"
-    printf 'outleap_agent=/usr/local/bin/outleap-agent\n'
-    printf 'inventory_mcp=/usr/local/bin/firestorm-inventory-mcp\n'
-} > "$READY_FILE"
+if [[ ! -x /usr/local/bin/firestorm-inventory-mcp ]]; then
+    printf 'firestorm-inventory-mcp is missing after install.\n' >&2
+    exit 1
+fi
+if [[ ! -x /usr/local/bin/supergateway ]]; then
+    printf 'supergateway is missing after install.\n' >&2
+    exit 1
+fi
 
 printf 'Build environment ready.\n'
 printf 'Source: %s\n' "$FIRESTORM_ROOT"
@@ -178,4 +177,3 @@ printf 'Viewer: %s\n' "$VIEWER_BIN"
 printf 'Build variables: %s\n' "$BUILD_VARIABLES_ROOT"
 printf 'Autobuild: %s\n' "$("$VENV_ROOT/bin/autobuild" --version)"
 printf 'Build log: %s\n' "$BUILD_LOG"
-printf 'Ready file: %s\n' "$READY_FILE"
