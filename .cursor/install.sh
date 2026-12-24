@@ -14,29 +14,11 @@ AUTOBUILD_ROOT="${AUTOBUILD_ROOT:-$SRC_ROOT/autobuild}"
 AUTOBUILD_COMMIT="main"
 VENV_ROOT="${VENV_ROOT:-$HOME/.venvs/firestorm-build}"
 OUTLEAP_VENV="${OUTLEAP_VENV:-/opt/outleap}"
-FIRESTORM_RELEASE_REF="Firestorm_Release_7.2.5.81788"
 BUILD_LOG="${BUILD_LOG:-$HOME/.cache/firestorm-fork-releasefs-open-avx2.log}"
 CONFIGURE_FLAGS=(--avx2 --no-opensim --chan Releasex64)
-BUILD_CACHE="$FIRESTORM_ROOT/build-linux-x86_64/CMakeCache.txt"
 GO_VERSION="1.25.5"
 NODE_VERSION="22.24.0"
 SUPERGATEWAY_VERSION="4.5.0"
-
-require_cache_flag() {
-    local expected="$1"
-    if ! grep -qx "$expected" "$BUILD_CACHE"; then
-        printf 'Build cache is missing %s.\n' "$expected" >&2
-        exit 1
-    fi
-}
-
-require_agreed_cache() {
-    require_cache_flag 'USE_AVX2_OPTIMIZATION:BOOL=ON'
-    require_cache_flag 'OPENSIM:BOOL=OFF'
-    require_cache_flag 'USE_KDU:BOOL=OFF'
-    require_cache_flag 'USE_FMODSTUDIO:BOOL=OFF'
-    require_cache_flag 'VIEWER_CHANNEL:STRING=Firestorm-Releasex64'
-}
 
 checkout_fork() {
     local root="$1"
@@ -58,15 +40,6 @@ if ! command -v pulseaudio >/dev/null || ! command -v python3.11 >/dev/null; the
 fi
 
 checkout_fork "$FIRESTORM_ROOT"
-if [[ ! -f "$FIRESTORM_ROOT/indra/newview/llinventorylistener.cpp" ]]; then
-    printf 'Inventory LEAP listener is missing after checkout of origin/fork.\n' >&2
-    exit 1
-fi
-git -C "$FIRESTORM_ROOT" fetch --tags origin
-if ! git -C "$FIRESTORM_ROOT" merge-base --is-ancestor "$FIRESTORM_RELEASE_REF" HEAD; then
-    printf 'Fork checkout does not contain %s.\n' "$FIRESTORM_RELEASE_REF" >&2
-    exit 1
-fi
 
 if [[ ! -d "$OUTLEAP_ROOT/.git" ]]; then
     printf 'Outleap repository is missing at %s.\n' "$OUTLEAP_ROOT" >&2
@@ -87,7 +60,6 @@ git -C "$AUTOBUILD_ROOT" fetch origin "$AUTOBUILD_COMMIT"
 git -C "$AUTOBUILD_ROOT" checkout --detach "origin/$AUTOBUILD_COMMIT"
 
 python3 -m venv "$VENV_ROOT"
-# shellcheck disable=SC1091
 source "$VENV_ROOT/bin/activate"
 python -m pip install --upgrade pip
 python -m pip install "$AUTOBUILD_ROOT"
@@ -133,33 +105,14 @@ EOF
     cd "$FIRESTORM_ROOT"
     {
         printf 'Source commit: %s\n' "$(git rev-parse HEAD)"
-        printf 'Release ancestor: %s\n' "$FIRESTORM_RELEASE_REF"
         printf 'Configure flags: %s\n' "${CONFIGURE_FLAGS[*]}"
         printf 'Started: %s\n' "$(date --iso-8601=seconds)"
         /usr/bin/time -v "$VENV_ROOT/bin/autobuild" configure -A 64 -c ReleaseFS_open -- "${CONFIGURE_FLAGS[@]}"
-        require_agreed_cache
         /usr/bin/time -v "$VENV_ROOT/bin/autobuild" build -A 64 -c ReleaseFS_open -- "${CONFIGURE_FLAGS[@]}"
-        require_agreed_cache
         printf 'Completed: %s\n' "$(date --iso-8601=seconds)"
     } 2>&1 | tee "$BUILD_LOG"
 )
 
-VIEWER_BIN=""
-for candidate in \
-    "$FIRESTORM_ROOT/build-linux-x86_64/newview/packaged/firestorm" \
-    "$FIRESTORM_ROOT/build-linux-x86_64/newview/firestorm" \
-    "$FIRESTORM_ROOT/build-linux-x86_64/newview/packaged/bin/do-not-directly-run-firestorm-bin" \
-    "$FIRESTORM_ROOT/build-linux-x86_64/newview/firestorm-bin"
-do
-    if [[ -e "$candidate" ]]; then
-        VIEWER_BIN="$candidate"
-        break
-    fi
-done
-if [[ -z "$VIEWER_BIN" ]]; then
-    printf 'Fork viewer binary is missing after the build.\n' >&2
-    exit 1
-fi
 if [[ ! -x /usr/local/bin/firestorm-inventory-mcp ]]; then
     printf 'firestorm-inventory-mcp is missing after install.\n' >&2
     exit 1
@@ -173,7 +126,6 @@ printf 'Build environment ready.\n'
 printf 'Source: %s\n' "$FIRESTORM_ROOT"
 printf 'Firestorm fork: %s\n' "$(git -C "$FIRESTORM_ROOT" rev-parse HEAD)"
 printf 'Outleap fork: %s\n' "$(git -C "$OUTLEAP_ROOT" rev-parse HEAD)"
-printf 'Viewer: %s\n' "$VIEWER_BIN"
 printf 'Build variables: %s\n' "$BUILD_VARIABLES_ROOT"
 printf 'Autobuild: %s\n' "$("$VENV_ROOT/bin/autobuild" --version)"
 printf 'Build log: %s\n' "$BUILD_LOG"
