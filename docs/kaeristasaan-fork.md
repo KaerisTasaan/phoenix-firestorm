@@ -18,7 +18,7 @@ The inventory MCP work lives on the `fork` branch. It does not live on `master`.
 - `master` is the original Firestorm line, plus the KaerisTasaan Cursor startup and this note. `master` can advance.
 - `fork` starts at `Firestorm_Release_7.2.5.81788` and holds all KaerisTasaan work.
 
-Do not move `fork` onto current `master`. The installed viewer is the release tag. If `master` advances, `fork` stays on that release tag.
+Do not move `fork` onto current `master`. Cursor install checks out `fork` and builds that viewer. If `master` advances, `fork` stays on the release tag.
 
 ## Cursor startup
 
@@ -27,8 +27,9 @@ Cursor starts agents from `master`. `master` must contain:
 - `.cursor/environment.json`
 - `.cursor/Dockerfile`
 - `.cursor/install.sh`
+- `.cursor/start.sh`
 
-`.cursor/install.sh` clones the KaerisTasaan Autobuild and build-variables forks and builds `ReleaseFS_open` from `Firestorm_Release_7.2.5.81788`.
+`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs `firestorm-inventory-mcp` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. `.cursor/start.sh` starts PulseAudio and the inventory gateway on port `8000`.
 
 ## Related forks
 
