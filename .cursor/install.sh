@@ -1,20 +1,46 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-FIRESTORM_ROOT="${FIRESTORM_ROOT:-$PWD}"
+if [[ -d /agent/repos/phoenix-firestorm ]]; then
+    FIRESTORM_ROOT="/agent/repos/phoenix-firestorm"
+else
+    FIRESTORM_ROOT="${FIRESTORM_ROOT:-$PWD}"
+fi
+OUTLEAP_ROOT="${OUTLEAP_ROOT:-/agent/repos/outleap}"
 SRC_ROOT="${SRC_ROOT:-$HOME/src}"
 BUILD_VARIABLES_ROOT="${BUILD_VARIABLES_ROOT:-$SRC_ROOT/fs-build-variables}"
 BUILD_VARIABLES_COMMIT="c17312d38377c003977cf5b6dcc83c6042eba194"
 AUTOBUILD_ROOT="${AUTOBUILD_ROOT:-$SRC_ROOT/autobuild}"
 AUTOBUILD_COMMIT="main"
 VENV_ROOT="${VENV_ROOT:-$HOME/.venvs/firestorm-build}"
-FIRESTORM_RELEASE_REF="Firestorm_Release_7.2.5.81788"
-BASELINE_LOG="${BASELINE_LOG:-$HOME/.cache/firestorm-baseline-releasefs-open.log}"
+OUTLEAP_VENV="${OUTLEAP_VENV:-$OUTLEAP_ROOT/.venv}"
+BUILD_LOG="${BUILD_LOG:-$HOME/.cache/firestorm-fork-releasefs-open-avx2.log}"
+CONFIGURE_FLAGS=(--avx2 --no-opensim --chan Releasex64)
+GO_VERSION="1.25.5"
+NODE_VERSION="22.24.0"
+SUPERGATEWAY_VERSION="4.5.0"
 
-mkdir -p "$SRC_ROOT" "$HOME/.config" "$(dirname "$BASELINE_LOG")"
+checkout_fork() {
+    local root="$1"
+    git -C "$root" fetch origin fork
+    git -C "$root" checkout --detach origin/fork
+}
 
-git -C "$FIRESTORM_ROOT" fetch --tags origin
-git -C "$FIRESTORM_ROOT" checkout --detach "$FIRESTORM_RELEASE_REF"
+mkdir -p "$SRC_ROOT" "$HOME/.config" "$(dirname "$BUILD_LOG")"
+START_COMMIT="$(git -C "$FIRESTORM_ROOT" rev-parse HEAD)"
+
+if ! command -v pulseaudio >/dev/null || ! command -v python3.11 >/dev/null; then
+    apt-get update
+    apt-get install -y --no-install-recommends pulseaudio python3.11 python3.11-venv
+fi
+
+checkout_fork "$FIRESTORM_ROOT"
+
+if [[ ! -d "$OUTLEAP_ROOT/.git" ]]; then
+    printf 'Outleap repository is missing at %s.\n' "$OUTLEAP_ROOT" >&2
+    exit 1
+fi
+checkout_fork "$OUTLEAP_ROOT"
 
 if [[ ! -d "$BUILD_VARIABLES_ROOT/.git" ]]; then
     git clone https://github.com/KaerisTasaan/fs-build-variables.git "$BUILD_VARIABLES_ROOT"
@@ -34,6 +60,26 @@ python -m pip install --upgrade pip
 python -m pip install "$AUTOBUILD_ROOT"
 python -m pip install -r "$FIRESTORM_ROOT/requirements.txt"
 
+python3.11 -m venv "$OUTLEAP_VENV"
+"$OUTLEAP_VENV/bin/pip" install --upgrade pip
+"$OUTLEAP_VENV/bin/pip" install -e "$OUTLEAP_ROOT"
+
+if [[ ! -x /usr/local/go/bin/go ]] || ! /usr/local/go/bin/go version | grep -q "go${GO_VERSION} "; then
+    curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tgz
+    rm -rf /usr/local/go
+    tar -C /usr/local -xzf /tmp/go.tgz
+    rm -f /tmp/go.tgz
+fi
+ln -sfn /usr/local/go/bin/go /usr/local/bin/go
+ln -sfn /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+
+if [[ ! -x /usr/local/bin/node ]] || ! /usr/local/bin/node --version | grep -qx "v${NODE_VERSION}"; then
+    curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" -o /tmp/node.tar.xz
+    tar -C /usr/local --strip-components=1 -xJf /tmp/node.tar.xz
+    rm -f /tmp/node.tar.xz
+fi
+/usr/local/bin/npm install -g --prefix /usr/local "supergateway@${SUPERGATEWAY_VERSION}"
+
 export AUTOBUILD_VARIABLES_FILE="$BUILD_VARIABLES_ROOT/variables"
 export CC=gcc-14
 export CXX=g++-14
@@ -51,17 +97,29 @@ EOF
 (
     cd "$FIRESTORM_ROOT"
     {
-        printf 'Release ref: %s\n' "$FIRESTORM_RELEASE_REF"
-        printf 'Release commit: %s\n' "$(git rev-parse HEAD)"
+        printf 'Source commit: %s\n' "$(git rev-parse HEAD)"
+        printf 'Configure flags: %s\n' "${CONFIGURE_FLAGS[*]}"
         printf 'Started: %s\n' "$(date --iso-8601=seconds)"
-        /usr/bin/time -v "$VENV_ROOT/bin/autobuild" configure -A 64 -c ReleaseFS_open
-        /usr/bin/time -v "$VENV_ROOT/bin/autobuild" build -A 64 -c ReleaseFS_open
+        /usr/bin/time -v "$VENV_ROOT/bin/autobuild" configure -A 64 -c ReleaseFS_open -- "${CONFIGURE_FLAGS[@]}"
+        /usr/bin/time -v "$VENV_ROOT/bin/autobuild" build -A 64 -c ReleaseFS_open -- "${CONFIGURE_FLAGS[@]}"
         printf 'Completed: %s\n' "$(date --iso-8601=seconds)"
-    } 2>&1 | tee "$BASELINE_LOG"
+    } 2>&1 | tee "$BUILD_LOG"
 )
+git -C "$FIRESTORM_ROOT" checkout --detach "$START_COMMIT"
+
+if [[ ! -x "$OUTLEAP_VENV/bin/firestorm-inventory-mcp" ]]; then
+    printf 'firestorm-inventory-mcp is missing after install.\n' >&2
+    exit 1
+fi
+if [[ ! -x /usr/local/bin/supergateway ]]; then
+    printf 'supergateway is missing after install.\n' >&2
+    exit 1
+fi
 
 printf 'Build environment ready.\n'
 printf 'Source: %s\n' "$FIRESTORM_ROOT"
+printf 'Firestorm checkout: %s\n' "$(git -C "$FIRESTORM_ROOT" rev-parse HEAD)"
+printf 'Outleap fork: %s\n' "$(git -C "$OUTLEAP_ROOT" rev-parse HEAD)"
 printf 'Build variables: %s\n' "$BUILD_VARIABLES_ROOT"
 printf 'Autobuild: %s\n' "$("$VENV_ROOT/bin/autobuild" --version)"
-printf 'Baseline log: %s\n' "$BASELINE_LOG"
+printf 'Build log: %s\n' "$BUILD_LOG"
