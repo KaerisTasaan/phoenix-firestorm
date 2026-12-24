@@ -20,6 +20,7 @@ READY_FILE="${READY_FILE:-$HOME/.cache/cloud-vm-fork-install}"
 CONFIGURE_FLAGS=(--avx2 --no-opensim --chan Releasex64)
 BUILD_CACHE="$FIRESTORM_ROOT/build-linux-x86_64/CMakeCache.txt"
 GO_VERSION="1.25.5"
+NODE_VERSION="22.24.0"
 SUPERGATEWAY_VERSION="4.5.0"
 
 require_cache_flag() {
@@ -102,10 +103,12 @@ fi
 ln -sfn /usr/local/go/bin/go /usr/local/bin/go
 ln -sfn /usr/local/go/bin/gofmt /usr/local/bin/gofmt
 
-if [[ ! -x /usr/local/bin/node ]]; then
-    ln -sfn "$(command -v node)" /usr/local/bin/node
+if [[ ! -x /usr/local/bin/node ]] || ! /usr/local/bin/node --version | grep -qx "v${NODE_VERSION}"; then
+    curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" -o /tmp/node.tar.xz
+    tar -C /usr/local --strip-components=1 -xJf /tmp/node.tar.xz
+    rm -f /tmp/node.tar.xz
 fi
-/exec-daemon/lib/node_modules/npm/bin/npm install -g --prefix /usr/local "supergateway@${SUPERGATEWAY_VERSION}"
+/usr/local/bin/npm install -g --prefix /usr/local "supergateway@${SUPERGATEWAY_VERSION}"
 
 export AUTOBUILD_VARIABLES_FILE="$BUILD_VARIABLES_ROOT/variables"
 export CC=gcc-14
