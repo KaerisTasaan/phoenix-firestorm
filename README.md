@@ -22,10 +22,11 @@ Related forks:
 
 - `master` is the original Firestorm line. It can advance.
 - `fork` starts at `Firestorm_Release_7.2.5.81788` and holds all KaerisTasaan work.
+- `fork` holds the same Cursor startup files as `master`. Copy each Cursor startup file change from `master` onto `fork`. Do not merge `master` into `fork`.
 
 This `fork` branch adds the LEAP inventory, login, quit, and session commands. The command list is in [docs/ui-inventory-mcp/stage-1-readonly-contract.md](docs/ui-inventory-mcp/stage-1-readonly-contract.md).
 
-`.cursor/install.sh` clones the Autobuild and build-variables forks and builds the current `fork` checkout with `ReleaseFS_open`, AVX2, the Second Life grid, and channel `Firestorm-Releasex64`.
+`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`.
 
 The upstream Firestorm notes follow.
 
