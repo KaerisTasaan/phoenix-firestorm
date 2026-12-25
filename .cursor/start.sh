@@ -3,13 +3,23 @@ set -Eeuo pipefail
 
 GATEWAY_CONFIG="${GATEWAY_CONFIG:-/tmp/inventory-gateway.json}"
 GATEWAY_LOG="${GATEWAY_LOG:-/tmp/inventory-gateway.log}"
+OUTLEAP_ROOT="${OUTLEAP_ROOT:-/agent/repos/outleap}"
+OUTLEAP_VENV="${OUTLEAP_VENV:-$OUTLEAP_ROOT/.venv}"
 
 if ! pgrep -x pulseaudio >/dev/null; then
     pulseaudio --start --exit-idle-time=-1
 fi
 
-if [[ ! -x /agent/repos/outleap/.venv/bin/firestorm-inventory-mcp ]]; then
+git -C "$OUTLEAP_ROOT" fetch origin fork
+git -C "$OUTLEAP_ROOT" checkout --detach origin/fork
+
+if [[ ! -x "$OUTLEAP_VENV/bin/firestorm-inventory-mcp" ]]; then
     printf 'firestorm-inventory-mcp is missing.\n' >&2
+    exit 1
+fi
+
+if ! "$OUTLEAP_VENV/bin/python" -c "from outleap.inventory_mcp import main"; then
+    printf 'outleap.inventory_mcp failed to import.\n' >&2
     exit 1
 fi
 
