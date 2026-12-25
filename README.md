@@ -6,7 +6,7 @@ This repository contains the official source code for the Firestorm viewer.
 
 # KaerisTasaan fork
 
-This repository is the KaerisTasaan fork of Firestorm. Cursor starts agents from `master`, so `master` holds the Cursor startup files in `.cursor/`.
+This repository is the KaerisTasaan fork of Firestorm. Cursor starts agents from `master`, so `master` holds the Cursor startup files in `.cursor/`. The `fork` branch holds the same Cursor startup files. Copy each Cursor startup file change from `master` onto `fork`. Do not merge `master` into `fork`.
 
 The installed viewer is Firestorm release `Firestorm_Release_7.2.5.81788`. The `fork` branch starts at that release tag and holds the KaerisTasaan work. `master` can advance. `fork` stays on the release tag.
 

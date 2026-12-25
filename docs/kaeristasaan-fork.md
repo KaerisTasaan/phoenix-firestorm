@@ -17,21 +17,22 @@ The inventory MCP work lives on the `fork` branch. It does not live on `master`.
 
 - `master` is the original Firestorm line, plus the KaerisTasaan Cursor startup and this note. `master` can advance.
 - `fork` starts at `Firestorm_Release_7.2.5.81788` and holds all KaerisTasaan work.
+- `fork` holds the same Cursor startup files as `master`.
 
-Do not move `fork` onto current `master`. The installed viewer is the release tag. If `master` advances, `fork` stays on that release tag.
+Do not move `fork` onto current `master`. The installed viewer is the release tag. If `master` advances, `fork` stays on that release tag. Copy each Cursor startup file change from `master` onto `fork`.
 
 ## Cursor startup
 
-Cursor starts agents from `master`. Cursor reads `.cursor/environment.json` from `master`. `master` holds the origin Firestorm line. The Cursor startup files sit on `master` because Cursor requires those files on the default branch.
+Cursor starts agents from `master`. Cursor reads `.cursor/environment.json` from `master`. `master` holds the origin Firestorm line. The Cursor startup files sit on `master` because Cursor requires those files on the default branch. `fork` holds the same Cursor startup files so a `fork` checkout still has `.cursor/start.sh`.
 
-`master` must contain:
+`master` and `fork` must contain:
 
 - `.cursor/environment.json`
 - `.cursor/Dockerfile`
 - `.cursor/install.sh`
 - `.cursor/start.sh`
 
-`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. After the build it returns the Firestorm checkout to the commit install started on. Boot runs `.cursor/start.sh`, which starts PulseAudio and the inventory gateway on port `8000`.
+`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. After the build it returns the Firestorm checkout to the commit install started on. Boot git setup returns `outleap` to `master`. Boot then runs `.cursor/start.sh`, which checks out `outleap` `origin/fork`, starts PulseAudio, and starts the inventory gateway on port `8000`.
 
 A recurring check rebuilds this environment when a default branch of a repository in the environment has a new commit. A change on `phoenix-firestorm` `fork` or `outleap` `fork` leaves those default branches unchanged. That check then skips.
 
