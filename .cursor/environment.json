@@ -1,0 +1,8 @@
+{
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "install": "bash .cursor/install.sh",
+  "start": "[ ! -d '/agent/repos/phoenix-firestorm' ] || cd '/agent/repos/phoenix-firestorm' || exit $?\nbash .cursor/start.sh"
+}
