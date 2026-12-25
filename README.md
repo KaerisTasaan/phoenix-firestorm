@@ -26,7 +26,7 @@ Related forks:
 
 This `fork` branch adds the LEAP inventory, login, quit, and session commands. The command list is in [docs/ui-inventory-mcp/stage-1-readonly-contract.md](docs/ui-inventory-mcp/stage-1-readonly-contract.md).
 
-`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`.
+`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. Boot git setup returns those repositories to their default branches. `.cursor/start.sh` then checks out both `origin/fork` branches before the inventory gateway starts.
 
 The upstream Firestorm notes follow.
 
