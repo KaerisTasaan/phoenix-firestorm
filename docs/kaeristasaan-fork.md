@@ -32,7 +32,7 @@ Cursor starts agents from `master`. Cursor reads `.cursor/environment.json` from
 - `.cursor/install.sh`
 - `.cursor/start.sh`
 
-`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. After the build it returns the Firestorm checkout to the commit install started on. Boot git setup returns `outleap` to `master`. Boot then runs `.cursor/start.sh`, which checks out `outleap` `origin/fork`, starts PulseAudio, and starts the inventory gateway on port `8000`.
+`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. After the build it returns the Firestorm checkout to the commit install started on. Boot git setup returns `phoenix-firestorm` and `outleap` to their default branches. Boot then runs `.cursor/start.sh`, which checks out both `fork` branches, starts PulseAudio, and starts the inventory gateway on port `8000`.
 
 A recurring check rebuilds this environment when a default branch of a repository in the environment has a new commit. A change on `phoenix-firestorm` `fork` or `outleap` `fork` leaves those default branches unchanged. That check then skips.
 
@@ -58,9 +58,9 @@ Each related repository keeps original history on its default branch. KaerisTasa
 
 `master` can advance to a newer Firestorm line.
 
-This KaerisTasaan commit must stay on `master`, because Cursor reads the startup files from `master`.
+This KaerisTasaan commit must stay as one commit on top of the Firestorm line, because Cursor reads the startup files from `master`.
 
 To bring `master` forward, use one of these methods:
 
 1. Merge the new Firestorm line into `master`.
-2. Remove this KaerisTasaan commit, advance `master`, then add the same Cursor startup files and this note again on top of the new `master`.
+2. Remove this KaerisTasaan commit, advance `master`, then add the same Cursor startup files and this note again as one commit on top of the new `master`.

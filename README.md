@@ -12,7 +12,7 @@ The installed viewer is Firestorm release `Firestorm_Release_7.2.5.81788`. The `
 
 When `fork` changes, trigger a build of the Cursor environment by hand. [docs/kaeristasaan-fork.md](docs/kaeristasaan-fork.md) holds those steps.
 
-To bring `master` forward, merge the new Firestorm line, or remove this KaerisTasaan commit and add it again on top of the new `master`.
+To bring `master` forward, merge the new Firestorm line, or remove this KaerisTasaan commit and add it again as one commit on top of the new `master`.
 
 See [docs/kaeristasaan-fork.md](docs/kaeristasaan-fork.md).
 
