@@ -22,6 +22,8 @@ Inventory commands continue to work.
 
 User Inventory fetch continues to work.
 
-While the MCP inventory session runs, 3D world draw stays off.
+A default install sets `HeadlessClient` on.
 
-3D world draw starts only when a caller needs the 3D view.
+When `HeadlessClient` is on, 3D world draw stays off.
+
+A saved `HeadlessClient` value in user settings overrides that default.

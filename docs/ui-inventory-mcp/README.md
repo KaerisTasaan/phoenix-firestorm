@@ -27,6 +27,7 @@ Firestorm C++ has no MCP types, files, or method names.
 
 The default `LeapCommand` starts `'/usr/local/bin/outleap-agent'`.
 The default `FSAutorespondMode` is on.
+The default `HeadlessClient` is on.
 
 ## Build baseline
 
