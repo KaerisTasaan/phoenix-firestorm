@@ -288,14 +288,75 @@ S32 LLInventoryModelBackgroundFetch::getLoadedUserFolderCount() const
     return static_cast<S32>(categories.size());
 }
 
+bool LLInventoryModelBackgroundFetch::isUserInventoryFolder(const LLUUID& id) const
+{
+    const LLUUID& root_id = gInventory.getRootFolderID();
+    if (root_id.isNull() || id.isNull())
+    {
+        return false;
+    }
+    return id == root_id || gInventory.isObjectDescendentOf(id, root_id);
+}
+
 S32 LLInventoryModelBackgroundFetch::getQueuedFolderFetchCount() const
 {
-    return static_cast<S32>(mFetchFolderQueue.size());
+    S32 count = 0;
+    for (fetch_queue_t::const_iterator it = mFetchFolderQueue.begin();
+         it != mFetchFolderQueue.end();
+         ++it)
+    {
+        if (isUserInventoryFolder(it->mUUID))
+        {
+            ++count;
+        }
+    }
+    return count;
 }
 
 S32 LLInventoryModelBackgroundFetch::getInFlightFetchCount() const
 {
-    return mFetchCount;
+    S32 count = 0;
+    for (std::list<LLUUID>::const_iterator it = mExpectedFolderIds.begin();
+         it != mExpectedFolderIds.end();
+         ++it)
+    {
+        if (isUserInventoryFolder(*it))
+        {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void LLInventoryModelBackgroundFetch::noteFolderFetchInFlight(const LLUUID& id)
+{
+    mExpectedFolderIds.emplace_back(id);
+}
+
+void LLInventoryModelBackgroundFetch::clearFolderFetchInFlight(const LLUUID& id)
+{
+    std::list<LLUUID>::const_iterator found = std::find(mExpectedFolderIds.begin(), mExpectedFolderIds.end(), id);
+    if (found != mExpectedFolderIds.end())
+    {
+        mExpectedFolderIds.erase(found);
+    }
+}
+
+void LLInventoryModelBackgroundFetch::finishOrRestartBulkFetch()
+{
+    if (!isBulkFetchProcessingComplete())
+    {
+        return;
+    }
+    if (mRecursiveInventoryFetchStarted
+        && gInventory.isInventoryUsable()
+        && getUnknownVersionFolderCount() > 0
+        && !gDisconnected)
+    {
+        requeueUserInventoryRoot();
+        return;
+    }
+    setAllFoldersFetched();
 }
 
 S32 LLInventoryModelBackgroundFetch::getUnknownVersionFolderCount() const
@@ -1547,6 +1608,12 @@ void LLInventoryModelBackgroundFetch::bulkFetch()
                 if (! url.empty())
                 {
                     LLCore::HttpHandler::ptr_t handler = std::make_shared<BGFolderHttpHandler>(folder_request_body, recursive_cats);
+                    for (LLSD::array_const_iterator folder_it = folder_request_body["folders"].beginArray();
+                         folder_it != folder_request_body["folders"].endArray();
+                         ++folder_it)
+                    {
+                        noteFolderFetchInFlight((*folder_it)["folder_id"].asUUID());
+                    }
                     gInventory.requestPost(false, url, folder_request_body, handler, "Inventory Folder");
                 }
             }
@@ -1558,6 +1625,12 @@ void LLInventoryModelBackgroundFetch::bulkFetch()
                 if (! url.empty())
                 {
                     LLCore::HttpHandler::ptr_t handler = std::make_shared<BGFolderHttpHandler>(folder_request_body_lib, recursive_cats);
+                    for (LLSD::array_const_iterator folder_it = folder_request_body_lib["folders"].beginArray();
+                         folder_it != folder_request_body_lib["folders"].endArray();
+                         ++folder_it)
+                    {
+                        noteFolderFetchInFlight((*folder_it)["folder_id"].asUUID());
+                    }
                     gInventory.requestPost(false, url, folder_request_body_lib, handler, "Library Folder");
                 }
             }
@@ -1596,7 +1669,7 @@ void LLInventoryModelBackgroundFetch::bulkFetch()
     }
     else if (isBulkFetchProcessingComplete())
     {
-        setAllFoldersFetched();
+        finishOrRestartBulkFetch();
     }
 }
 
@@ -1823,10 +1896,13 @@ void BGFolderHttpHandler::processData(LLSD& content, LLCore::HttpResponse* respo
         }
     }
 
-    if (fetcher->isBulkFetchProcessingComplete())
+    for (LLSD::array_const_iterator folder_it = mRequestSD["folders"].beginArray();
+         folder_it != mRequestSD["folders"].endArray();
+         ++folder_it)
     {
-        fetcher->setAllFoldersFetched();
+        fetcher->clearFolderFetchInFlight((*folder_it)["folder_id"].asUUID());
     }
+    fetcher->finishOrRestartBulkFetch();
 
     // <FS:Ansariel> FIRE-21376: Inventory not loading properly on OpenSim
     if (!LLGridManager::getInstance()->isInSecondLife())
@@ -1928,10 +2004,13 @@ void BGFolderHttpHandler::processFailure(LLCore::HttpStatus status, LLCore::Http
     }
     else
     {
-        if (fetcher->isBulkFetchProcessingComplete())
+        for (LLSD::array_const_iterator folder_it = mRequestSD["folders"].beginArray();
+             folder_it != mRequestSD["folders"].endArray();
+             ++folder_it)
         {
-            fetcher->setAllFoldersFetched();
+            fetcher->clearFolderFetchInFlight((*folder_it)["folder_id"].asUUID());
         }
+        fetcher->finishOrRestartBulkFetch();
     }
 
     // <FS:Ansariel> FIRE-21376: Inventory not loading properly on OpenSim

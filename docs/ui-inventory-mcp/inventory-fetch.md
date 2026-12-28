@@ -32,3 +32,7 @@ A delayed or failed inventory reply leaves that folder eligible for a later fetc
 - queued folder fetch count
 - in-flight fetch count
 - unknown-version folder count
+
+Queued folder fetch count is the number of queued user Inventory folder fetches.
+
+In-flight fetch count is the number of in-flight user Inventory folder fetches.

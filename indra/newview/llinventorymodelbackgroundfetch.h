@@ -83,6 +83,9 @@ public:
 
     bool isBulkFetchProcessingComplete() const;
     void setAllFoldersFetched();
+    void finishOrRestartBulkFetch();
+    void noteFolderFetchInFlight(const LLUUID& id);
+    void clearFolderFetchInFlight(const LLUUID& id);
 
     typedef std::function<void()> folders_fetched_callback_t;
     boost::signals2::connection setFetchCompletionCallback(folders_fetched_callback_t cb);
@@ -128,6 +131,7 @@ protected:
 private:
     void markFetchStarted();
     void requeueUserInventoryRoot();
+    bool isUserInventoryFolder(const LLUUID& id) const;
 
     bool mRecursiveInventoryFetchStarted;
     bool mRecursiveLibraryFetchStarted;
