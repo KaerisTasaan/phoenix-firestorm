@@ -70,6 +70,11 @@ public:
     bool inventoryFetchStarted() const;
     bool inventoryFetchCompleted() const;
     bool inventoryFetchInProgress() const;
+    S32 getLoadedUserItemCount() const;
+    S32 getLoadedUserFolderCount() const;
+    S32 getQueuedFolderFetchCount() const;
+    S32 getInFlightFetchCount() const;
+    S32 getUnknownVersionFolderCount() const;
     F32 getInitialFetchDuration() const { return mInitialFetchDuration; }
 
     void findLostItems();
@@ -122,6 +127,7 @@ protected:
 
 private:
     void markFetchStarted();
+    void requeueUserInventoryRoot();
 
     bool mRecursiveInventoryFetchStarted;
     bool mRecursiveLibraryFetchStarted;

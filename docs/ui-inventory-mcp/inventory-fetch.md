@@ -18,7 +18,7 @@ User Inventory is complete when every user Inventory folder has a known version,
 
 `inventory_fetch_completed` is true only when user Inventory is complete.
 
-When recursive user Inventory fetch has started, no folder fetch is queued, no folder fetch is in flight, and at least one user Inventory folder still has an unknown version, background fetch queues those unknown folders again.
+When recursive user Inventory fetch has started, no folder fetch is queued, no folder fetch is in flight, and at least one user Inventory folder still has an unknown version, background fetch starts user Inventory fetch again.
 
 A delayed or failed inventory reply leaves that folder eligible for a later fetch.
 

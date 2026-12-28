@@ -251,7 +251,118 @@ bool LLInventoryModelBackgroundFetch::inventoryFetchStarted() const
 
 bool LLInventoryModelBackgroundFetch::inventoryFetchCompleted() const
 {
-    return inventoryFetchStarted() && fetchQueueContainsNoDescendentsOf(gInventory.getRootFolderID());
+    return inventoryFetchStarted()
+        && gInventory.isInventoryUsable()
+        && fetchQueueContainsNoDescendentsOf(gInventory.getRootFolderID())
+        && mFetchFolderCount <= 0
+        && getUnknownVersionFolderCount() == 0;
+}
+
+S32 LLInventoryModelBackgroundFetch::getLoadedUserItemCount() const
+{
+    const LLUUID& root_id = gInventory.getRootFolderID();
+    if (root_id.isNull())
+    {
+        return 0;
+    }
+    LLInventoryModel::cat_array_t categories;
+    LLInventoryModel::item_array_t items;
+    gInventory.collectDescendents(root_id, categories, items, LLInventoryModel::INCLUDE_TRASH);
+    return static_cast<S32>(items.size());
+}
+
+S32 LLInventoryModelBackgroundFetch::getLoadedUserFolderCount() const
+{
+    const LLUUID& root_id = gInventory.getRootFolderID();
+    if (root_id.isNull())
+    {
+        return 0;
+    }
+    LLInventoryModel::cat_array_t categories;
+    LLInventoryModel::item_array_t items;
+    if (LLViewerInventoryCategory* root = gInventory.getCategory(root_id))
+    {
+        categories.push_back(root);
+    }
+    gInventory.collectDescendents(root_id, categories, items, LLInventoryModel::INCLUDE_TRASH);
+    return static_cast<S32>(categories.size());
+}
+
+S32 LLInventoryModelBackgroundFetch::getQueuedFolderFetchCount() const
+{
+    return static_cast<S32>(mFetchFolderQueue.size());
+}
+
+S32 LLInventoryModelBackgroundFetch::getInFlightFetchCount() const
+{
+    return mFetchCount;
+}
+
+S32 LLInventoryModelBackgroundFetch::getUnknownVersionFolderCount() const
+{
+    const LLUUID& root_id = gInventory.getRootFolderID();
+    if (root_id.isNull())
+    {
+        return 0;
+    }
+    S32 count = 0;
+    LLInventoryModel::cat_array_t categories;
+    LLInventoryModel::item_array_t items;
+    if (LLViewerInventoryCategory* root = gInventory.getCategory(root_id))
+    {
+        categories.push_back(root);
+    }
+    gInventory.collectDescendents(root_id, categories, items, LLInventoryModel::INCLUDE_TRASH);
+    for (LLInventoryModel::cat_array_t::const_iterator it = categories.begin();
+         it != categories.end();
+         ++it)
+    {
+        if ((*it)->getVersion() == LLViewerInventoryCategory::VERSION_UNKNOWN)
+        {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void LLInventoryModelBackgroundFetch::requeueUserInventoryRoot()
+{
+    if (gDisconnected || !gInventory.isInventoryUsable())
+    {
+        return;
+    }
+    const LLUUID& root_id = gInventory.getRootFolderID();
+    if (root_id.isNull())
+    {
+        return;
+    }
+    for (fetch_queue_t::const_iterator it = mFetchFolderQueue.begin();
+         it != mFetchFolderQueue.end();
+         ++it)
+    {
+        if (it->mUUID == root_id)
+        {
+            return;
+        }
+    }
+    if (LLViewerInventoryCategory* root = gInventory.getCategory(root_id))
+    {
+        if (root->getFetching() == LLViewerInventoryCategory::FETCH_FAILED)
+        {
+            root->setFetching(LLViewerInventoryCategory::FETCH_NONE);
+        }
+    }
+    if (AISAPI::isAvailable())
+    {
+        mFetchFolderQueue.emplace_front(root_id, FT_FOLDER_AND_CONTENT);
+    }
+    else
+    {
+        mFetchFolderQueue.emplace_front(root_id, FT_RECURSIVE);
+    }
+    markFetchStarted();
+    mFolderFetchActive = true;
+    gIdleCallbacks.addFunction(&LLInventoryModelBackgroundFetch::backgroundFetchCB, nullptr);
 }
 
 bool LLInventoryModelBackgroundFetch::inventoryFetchInProgress() const
@@ -998,7 +1109,17 @@ void LLInventoryModelBackgroundFetch::bulkFetchViaAis()
         }
     }
 
-    if (isFolderFetchProcessingComplete() && mFolderFetchActive)
+    if (mRecursiveInventoryFetchStarted
+        && isFolderFetchProcessingComplete()
+        && gInventory.isInventoryUsable()
+        && getUnknownVersionFolderCount() > 0)
+    {
+        requeueUserInventoryRoot();
+    }
+
+    if (isFolderFetchProcessingComplete() && mFolderFetchActive
+        && gInventory.isInventoryUsable()
+        && (!mRecursiveInventoryFetchStarted || getUnknownVersionFolderCount() == 0))
     {
         if (!mRecursiveInventoryFetchStarted || mRecursiveMarketplaceFetchStarted)
         {
@@ -1024,12 +1145,22 @@ void LLInventoryModelBackgroundFetch::bulkFetchViaAis()
 
     if (isBulkFetchProcessingComplete())
     {
-        if (mAllRecursiveFoldersFetched && !mInitialFetchDurationCaptured)
+        if (mRecursiveInventoryFetchStarted
+            && (!gInventory.isInventoryUsable() || getUnknownVersionFolderCount() > 0)
+            && !gDisconnected)
         {
-            mInitialFetchDuration = mFetchStartTimer.getElapsedTimeF32();
-            mInitialFetchDurationCaptured = true;
+            mBackgroundFetchActive = true;
+            gIdleCallbacks.addFunction(&LLInventoryModelBackgroundFetch::backgroundFetchCB, nullptr);
         }
-        mBackgroundFetchActive = false;
+        else
+        {
+            if (mAllRecursiveFoldersFetched && !mInitialFetchDurationCaptured)
+            {
+                mInitialFetchDuration = mFetchStartTimer.getElapsedTimeF32();
+                mInitialFetchDurationCaptured = true;
+            }
+            mBackgroundFetchActive = false;
+        }
     }
 }
 
