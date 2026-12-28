@@ -1,27 +1,29 @@
-# MCP inventory session draw
+# Inventory session draw
 
-This page states why this fork keeps the region circuit alive during MCP inventory work.
+This page states the draw and circuit behavior of a logged-in viewer that runs inventory LEAP work.
 
 ## Why this change exists
 
-The original main loop draws the 3D world on each frame. That draw holds the main loop. The viewer then processes circuit messages too rarely to answer a circuit ping.
+The original main loop runs network idle, then draws the 3D world when the window is active, visible, and not minimized, and `HeadlessClient` is off. Before the agent is in world, that draw shows the startup UI.
 
-The original circuit timeout is 100 seconds. A missed ping reply for that period drops the circuit and logs the agent out.
+A slow 3D world draw delays the next network idle.
 
-MCP inventory work needs login, inventory commands, and user Inventory fetch. That work does not need a live 3D view.
+The viewer drops the region circuit when the time since the last received ping reply exceeds 100 seconds.
+
+Inventory LEAP work needs login, session commands, inventory commands, and user Inventory fetch. That work does not need a live 3D view.
 
 ## Required behavior
 
-The MCP inventory session keeps the region circuit alive while login, inventory commands, or user Inventory fetch run.
+While the agent is logged in, the viewer processes inbound circuit pings and replies to the circuit pings that the viewer sends. The viewer does that work often enough that the time since the last received ping reply stays under 100 seconds.
 
-The viewer answers each circuit ping before the 100 second circuit timeout.
-
-Login commands continue to work.
+Session commands continue to work.
 
 Inventory commands continue to work.
 
 User Inventory fetch continues to work.
 
-While the MCP inventory session runs, 3D world draw stays off.
+A default install sets `HeadlessClient` on.
 
-3D world draw starts only when a caller needs the 3D view.
+When `HeadlessClient` is on, 3D world draw stays off.
+
+A saved `HeadlessClient` value in user settings overrides that default.
