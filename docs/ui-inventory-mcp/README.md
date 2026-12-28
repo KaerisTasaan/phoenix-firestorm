@@ -19,6 +19,7 @@ The caller supplies inventory IDs and names. The viewer finds the live list row 
 
 `LLInventoryListener` registers the shipped read commands and the scoped inventory commands listed in [stage-1-readonly-contract.md](stage-1-readonly-contract.md).
 User Inventory fetch and the `getLoadState` field change are in [inventory-fetch.md](inventory-fetch.md).
+MCP inventory session draw is in [session-draw.md](session-draw.md).
 
 Session commands live on `LLPanelLogin`, `LLStartUp`, `LLAppViewer`, `LLAgent`, and `LLNotifications`.
 
