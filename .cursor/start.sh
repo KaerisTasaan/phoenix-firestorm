@@ -6,14 +6,14 @@ GATEWAY_LOG="${GATEWAY_LOG:-/tmp/inventory-gateway.log}"
 FIRESTORM_ROOT="${FIRESTORM_ROOT:-/agent/repos/phoenix-firestorm}"
 OUTLEAP_ROOT="${OUTLEAP_ROOT:-/agent/repos/outleap}"
 OUTLEAP_VENV="${OUTLEAP_VENV:-$OUTLEAP_ROOT/.venv}"
-CACHE_ZIP="${CACHE_ZIP:-}"
+CACHE_ZIP="${CACHE_ZIP:-/agent/repos/fs-inventory/cloud-vm/firestorm-inventory-cache.zip}"
 CACHE_DIR="${CACHE_DIR:-${HOME}/.firestorm_x64/cache}"
 
 if ! pgrep -x pulseaudio >/dev/null; then
     pulseaudio --start --exit-idle-time=-1
 fi
 
-if [[ -n "$CACHE_ZIP" && -f "$CACHE_ZIP" ]]; then
+if [[ -f "$CACHE_ZIP" ]]; then
     mkdir -p "$CACHE_DIR"
     python3 - "$CACHE_ZIP" "$CACHE_DIR" <<'PY'
 import sys
