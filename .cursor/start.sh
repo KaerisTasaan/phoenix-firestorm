@@ -3,10 +3,14 @@ set -Eeuo pipefail
 
 GATEWAY_CONFIG="${GATEWAY_CONFIG:-/tmp/inventory-gateway.json}"
 GATEWAY_LOG="${GATEWAY_LOG:-/tmp/inventory-gateway.log}"
+GATEWAY_STAMP="${GATEWAY_STAMP:-/tmp/inventory-gateway.stamp}"
 FIRESTORM_ROOT="${FIRESTORM_ROOT:-/agent/repos/phoenix-firestorm}"
 OUTLEAP_ROOT="${OUTLEAP_ROOT:-/agent/repos/outleap}"
 OUTLEAP_VENV="${OUTLEAP_VENV:-$OUTLEAP_ROOT/.venv}"
-FS_INVENTORY_ROOT="${FS_INVENTORY_ROOT:-/agent/repos/fs-inventory}"
+MCP_SRC="${MCP_SRC:-}"
+PLAYWRIGHT_PROXY_BUILD="${PLAYWRIGHT_PROXY_BUILD:-}"
+WORKFLOW_MCP_BUILD="${WORKFLOW_MCP_BUILD:-}"
+WORKFLOW_AUDIT_PATH="${WORKFLOW_AUDIT_PATH:-/tmp/sl-inventory-workflow/audit.jsonl}"
 CACHE_ZIP="${CACHE_ZIP:-}"
 CACHE_DIR="${CACHE_DIR:-${HOME}/.firestorm_x64/cache}"
 PLAYWRIGHT_PROXY="${PLAYWRIGHT_PROXY:-/tmp/playwright-mcp-proxy}"
@@ -45,18 +49,135 @@ gateway_pids() {
 }
 
 stop_gateway() {
-    local pid
+    local pid child
     for pid in $(gateway_pids); do
-        kill "$pid"
+        for child in $(pgrep -P "$pid" || true); do
+            kill "$child" || true
+        done
+        kill "$pid" || true
+    done
+    for pid in $(pgrep -f 'firestorm-inventory-mcp' || true); do
+        kill "$pid" || true
     done
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        if ! port_open "$GATEWAY_PORT"; then
+        if ! port_open "$GATEWAY_PORT" && ! port_open 9063 && ! pgrep -f 'firestorm-inventory-mcp' >/dev/null; then
+            return 0
+        fi
+        sleep 1
+    done
+    for pid in $(pgrep -f 'firestorm-inventory-mcp' || true); do
+        kill -9 "$pid" || true
+    done
+    for _ in 1 2 3 4 5; do
+        if ! port_open "$GATEWAY_PORT" && ! port_open 9063 && ! pgrep -f 'firestorm-inventory-mcp' >/dev/null; then
             return 0
         fi
         sleep 1
     done
     printf 'Inventory gateway stayed on port %s.\n' "$GATEWAY_PORT" >&2
     exit 1
+}
+
+start_gateway() {
+    nohup /usr/local/bin/supergateway --config "$GATEWAY_CONFIG" >>"$GATEWAY_LOG" 2>&1 &
+    wait_port "$GATEWAY_PORT" "Inventory gateway" 10
+}
+
+binary_stamp() {
+    sha256sum "$PLAYWRIGHT_PROXY" "$WORKFLOW_MCP" | awk '{print $1}' | paste -sd' ' -
+}
+
+stack_ok() {
+    python3 - "$GATEWAY_PORT" <<'PY'
+import json
+import sys
+import urllib.error
+import urllib.request
+
+port = sys.argv[1]
+base = f"http://127.0.0.1:{port}"
+
+
+def post(url, payload, session=None):
+    data = json.dumps(payload).encode()
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+    }
+    if session:
+        headers["Mcp-Session-Id"] = session
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        body = resp.read().decode()
+        session_id = resp.headers.get("Mcp-Session-Id") or resp.headers.get("mcp-session-id")
+        return session_id, body
+
+
+def parse(body):
+    for line in body.splitlines():
+        if line.startswith("data:"):
+            return json.loads(line[5:].strip())
+    return json.loads(body) if body.strip() else {}
+
+
+def ready(path, call=None):
+    url = f"{base}{path}"
+    session, body = post(
+        url,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "stack-check", "version": "1.0.0"},
+            },
+        },
+    )
+    result = parse(body)
+    if "result" not in result:
+        raise RuntimeError(path)
+    post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
+    if call is None:
+        _, body = post(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, session)
+        result = parse(body)
+        if "result" not in result or "tools" not in result["result"]:
+            raise RuntimeError(path)
+        return
+    _, body = post(
+        url,
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": call[0], "arguments": call[1]},
+        },
+        session,
+    )
+    result = parse(body)
+    if "result" not in result or result["result"].get("isError"):
+        raise RuntimeError(path)
+
+
+try:
+    ready("/inventory/mcp")
+    ready("/playwright/mcp", ("browser_tabs", {"action": "list"}))
+    ready("/workflow/mcp")
+except (RuntimeError, urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
+    sys.exit(1)
+PY
+}
+
+wait_stack() {
+    local _
+    for _ in $(seq 1 30); do
+        if stack_ok; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
 }
 
 if ! pgrep -x pulseaudio >/dev/null; then
@@ -109,8 +230,13 @@ if [[ ! -x /usr/local/bin/google-chrome ]]; then
     exit 1
 fi
 
-if [[ ! -d "$FS_INVENTORY_ROOT/tools/playwright-mcp-proxy" ]]; then
-    printf 'playwright-mcp-proxy is missing.\n' >&2
+if [[ -z "$MCP_SRC" || -z "$PLAYWRIGHT_PROXY_BUILD" || -z "$WORKFLOW_MCP_BUILD" ]]; then
+    printf 'MCP source checkout is missing.\n' >&2
+    exit 1
+fi
+
+if [[ ! -d "$MCP_SRC" ]]; then
+    printf 'MCP source checkout is missing.\n' >&2
     exit 1
 fi
 
@@ -128,10 +254,12 @@ fi
 wait_port "$PLAYWRIGHT_PORT" "Playwright MCP" 30
 
 (
-    cd "$FS_INVENTORY_ROOT"
-    go build -o "$PLAYWRIGHT_PROXY" ./tools/playwright-mcp-proxy
-    go build -o "$WORKFLOW_MCP" ./tools/sl-inventory-workflow-mcp/cmd/sl-inventory-workflow-mcp
+    cd "$MCP_SRC"
+    go build -o "$PLAYWRIGHT_PROXY" "$PLAYWRIGHT_PROXY_BUILD"
+    go build -o "$WORKFLOW_MCP" "$WORKFLOW_MCP_BUILD"
 )
+
+mkdir -p "$(dirname "$WORKFLOW_AUDIT_PATH")"
 
 cat > "${GATEWAY_CONFIG}.next" <<EOF
 {
@@ -161,7 +289,7 @@ cat > "${GATEWAY_CONFIG}.next" <<EOF
       "command": "${WORKFLOW_MCP}",
       "env": {
         "SL_INVENTORY_MCP_URL": "http://127.0.0.1:${GATEWAY_PORT}/inventory/mcp",
-        "SL_WORKFLOW_AUDIT_PATH": "${FS_INVENTORY_ROOT}/.cursor/state/sl-inventory-workflow/audit.jsonl"
+        "SL_WORKFLOW_AUDIT_PATH": "${WORKFLOW_AUDIT_PATH}"
       },
       "outputTransport": "streamableHttp",
       "stateful": true,
@@ -177,15 +305,32 @@ cat > "${GATEWAY_CONFIG}.next" <<EOF
 }
 EOF
 
+stamp_now="$(binary_stamp)"
+restart=0
 if port_open "$GATEWAY_PORT"; then
     if [[ ! -f "$GATEWAY_CONFIG" ]] || ! cmp -s "$GATEWAY_CONFIG" "${GATEWAY_CONFIG}.next"; then
-        stop_gateway
+        restart=1
+    elif [[ ! -f "$GATEWAY_STAMP" ]] || [[ "$(cat "$GATEWAY_STAMP")" != "$stamp_now" ]]; then
+        restart=1
     fi
+fi
+if [[ "$restart" -eq 1 ]]; then
+    stop_gateway
 fi
 mv "${GATEWAY_CONFIG}.next" "$GATEWAY_CONFIG"
 
 if ! port_open "$GATEWAY_PORT"; then
-    nohup /usr/local/bin/supergateway --config "$GATEWAY_CONFIG" >"$GATEWAY_LOG" 2>&1 &
+    start_gateway
 fi
 
-wait_port "$GATEWAY_PORT" "Inventory gateway" 10
+if ! wait_stack; then
+    stop_gateway
+    start_gateway
+    if ! wait_stack; then
+        printf 'MCP stack is not working.\n' >&2
+        exit 1
+    fi
+fi
+
+printf '%s\n' "$stamp_now" >"$GATEWAY_STAMP"
+printf 'MCP stack ok.\n'
