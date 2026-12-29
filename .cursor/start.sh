@@ -6,8 +6,58 @@ GATEWAY_LOG="${GATEWAY_LOG:-/tmp/inventory-gateway.log}"
 FIRESTORM_ROOT="${FIRESTORM_ROOT:-/agent/repos/phoenix-firestorm}"
 OUTLEAP_ROOT="${OUTLEAP_ROOT:-/agent/repos/outleap}"
 OUTLEAP_VENV="${OUTLEAP_VENV:-$OUTLEAP_ROOT/.venv}"
+FS_INVENTORY_ROOT="${FS_INVENTORY_ROOT:-/agent/repos/fs-inventory}"
 CACHE_ZIP="${CACHE_ZIP:-}"
 CACHE_DIR="${CACHE_DIR:-${HOME}/.firestorm_x64/cache}"
+PLAYWRIGHT_PROXY="${PLAYWRIGHT_PROXY:-/tmp/playwright-mcp-proxy}"
+WORKFLOW_MCP="${WORKFLOW_MCP:-/tmp/sl-inventory-workflow-mcp}"
+CHROME_LOG="${CHROME_LOG:-/tmp/chrome-cdp.log}"
+PLAYWRIGHT_LOG="${PLAYWRIGHT_LOG:-/tmp/playwright-mcp.log}"
+CDP_PORT="${CDP_PORT:-9399}"
+PLAYWRIGHT_PORT="${PLAYWRIGHT_PORT:-8931}"
+GATEWAY_PORT="${GATEWAY_PORT:-8000}"
+
+export PATH="/usr/local/bin:${PATH}"
+export DISPLAY="${DISPLAY:-:1}"
+export XAUTHORITY="${XAUTHORITY:-/home/ubuntu/.Xauthority}"
+
+port_open() {
+    (echo >/dev/tcp/127.0.0.1/"$1") >/dev/null 2>&1
+}
+
+wait_port() {
+    local port="$1"
+    local label="$2"
+    local tries="${3:-30}"
+    local _
+    for _ in $(seq 1 "$tries"); do
+        if port_open "$port"; then
+            return 0
+        fi
+        sleep 1
+    done
+    printf '%s did not listen on port %s.\n' "$label" "$port" >&2
+    exit 1
+}
+
+gateway_pids() {
+    pgrep -f "/usr/local/bin/supergateway --config ${GATEWAY_CONFIG}" || true
+}
+
+stop_gateway() {
+    local pid
+    for pid in $(gateway_pids); do
+        kill "$pid"
+    done
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        if ! port_open "$GATEWAY_PORT"; then
+            return 0
+        fi
+        sleep 1
+    done
+    printf 'Inventory gateway stayed on port %s.\n' "$GATEWAY_PORT" >&2
+    exit 1
+}
 
 if ! pgrep -x pulseaudio >/dev/null; then
     pulseaudio --start --exit-idle-time=-1
@@ -54,7 +104,36 @@ if [[ ! -x /usr/local/bin/supergateway ]]; then
     exit 1
 fi
 
-cat > "$GATEWAY_CONFIG" <<'EOF'
+if [[ ! -x /usr/local/bin/google-chrome ]]; then
+    printf 'google-chrome is missing.\n' >&2
+    exit 1
+fi
+
+if [[ ! -d "$FS_INVENTORY_ROOT/tools/playwright-mcp-proxy" ]]; then
+    printf 'playwright-mcp-proxy is missing.\n' >&2
+    exit 1
+fi
+
+if ! port_open "$CDP_PORT"; then
+    nohup /usr/local/bin/google-chrome >"$CHROME_LOG" 2>&1 &
+fi
+wait_port "$CDP_PORT" "Chrome CDP" 30
+
+if ! port_open "$PLAYWRIGHT_PORT"; then
+    nohup npx -y @playwright/mcp@0.0.88 --port "$PLAYWRIGHT_PORT" --host 127.0.0.1 \
+        --cdp-endpoint="http://127.0.0.1:${CDP_PORT}" \
+        --shared-browser-context \
+        --snapshot-boxes >"$PLAYWRIGHT_LOG" 2>&1 &
+fi
+wait_port "$PLAYWRIGHT_PORT" "Playwright MCP" 30
+
+(
+    cd "$FS_INVENTORY_ROOT"
+    go build -o "$PLAYWRIGHT_PROXY" ./tools/playwright-mcp-proxy
+    go build -o "$WORKFLOW_MCP" ./tools/sl-inventory-workflow-mcp/cmd/sl-inventory-workflow-mcp
+)
+
+cat > "${GATEWAY_CONFIG}.next" <<EOF
 {
   "mcpServers": {
     "inventory": {
@@ -65,23 +144,48 @@ cat > "$GATEWAY_CONFIG" <<'EOF'
       "minProcesses": 1,
       "maxProcesses": 1,
       "streamableHttpPath": "/mcp"
+    },
+    "playwright": {
+      "command": "${PLAYWRIGHT_PROXY}",
+      "env": {
+        "MCP_URL": "http://127.0.0.1:${PLAYWRIGHT_PORT}/mcp"
+      },
+      "outputTransport": "streamableHttp",
+      "stateful": true,
+      "processSharing": "all",
+      "minProcesses": 1,
+      "maxProcesses": 1,
+      "streamableHttpPath": "/mcp"
+    },
+    "workflow": {
+      "command": "${WORKFLOW_MCP}",
+      "env": {
+        "SL_INVENTORY_MCP_URL": "http://127.0.0.1:${GATEWAY_PORT}/inventory/mcp",
+        "SL_WORKFLOW_AUDIT_PATH": "${FS_INVENTORY_ROOT}/.cursor/state/sl-inventory-workflow/audit.jsonl"
+      },
+      "outputTransport": "streamableHttp",
+      "stateful": true,
+      "processSharing": "all",
+      "minProcesses": 1,
+      "maxProcesses": 1,
+      "streamableHttpPath": "/mcp"
     }
   },
-  "port": 8000,
+  "port": ${GATEWAY_PORT},
   "host": "127.0.0.1",
   "logLevel": "info"
 }
 EOF
 
-if ! (echo >/dev/tcp/127.0.0.1/8000) >/dev/null 2>&1; then
+if port_open "$GATEWAY_PORT"; then
+    if [[ ! -f "$GATEWAY_CONFIG" ]] || ! cmp -s "$GATEWAY_CONFIG" "${GATEWAY_CONFIG}.next"; then
+        stop_gateway
+    fi
+fi
+mv "${GATEWAY_CONFIG}.next" "$GATEWAY_CONFIG"
+
+if ! port_open "$GATEWAY_PORT"; then
     nohup /usr/local/bin/supergateway --config "$GATEWAY_CONFIG" >"$GATEWAY_LOG" 2>&1 &
 fi
 
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if (echo >/dev/tcp/127.0.0.1/8000) >/dev/null 2>&1; then
-        exit 0
-    fi
-    sleep 1
-done
-printf 'Inventory gateway did not listen on port 8000.\n' >&2
-exit 1
+wait_port "$GATEWAY_PORT" "Inventory gateway" 10
