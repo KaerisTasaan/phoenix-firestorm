@@ -32,7 +32,7 @@ Cursor starts agents from `master`. Cursor reads `.cursor/environment.json` from
 - `.cursor/install.sh`
 - `.cursor/start.sh`
 
-`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. After the build it returns the Firestorm checkout to the commit install started on. Boot git setup returns `phoenix-firestorm` and `outleap` to their default branches. Boot then runs `.cursor/start.sh`, which checks out both `fork` branches, starts PulseAudio, and starts the inventory gateway on port `8000`.
+`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. After the build it returns the Firestorm checkout to the commit install started on. Boot git setup returns `phoenix-firestorm` and `outleap` to their default branches. Boot then runs `.cursor/start.sh`, which checks out both `fork` branches, starts PulseAudio, starts Chrome and Playwright MCP, and starts the gateway on port `8000` with inventory, Playwright, and workflow sessions. Start exits 0 only when inventory `tools/list`, workflow `tools/list`, and Playwright `browser_tabs` list answer.
 
 A recurring check rebuilds this environment when a default branch of a repository in the environment has a new commit. A change on `phoenix-firestorm` `fork` or `outleap` `fork` leaves those default branches unchanged. That check then skips.
 
