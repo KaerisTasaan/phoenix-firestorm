@@ -648,6 +648,12 @@ namespace
         state["inventory_fetch_started"] = fetch.inventoryFetchStarted();
         state["inventory_fetch_in_progress"] = fetch.inventoryFetchInProgress();
         state["inventory_fetch_completed"] = fetch.inventoryFetchCompleted();
+        state["loaded_item_count"] = fetch.getLoadedUserItemCount();
+        state["loaded_folder_count"] = fetch.getLoadedUserFolderCount();
+        state["folder_fetch_active"] = fetch.folderFetchActive();
+        state["queued_folder_fetch_count"] = fetch.getQueuedFolderFetchCount();
+        state["in_flight_fetch_count"] = fetch.getInFlightFetchCount();
+        state["unknown_version_folder_count"] = fetch.getUnknownVersionFolderCount();
         return state;
     }
 

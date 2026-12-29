@@ -70,6 +70,11 @@ public:
     bool inventoryFetchStarted() const;
     bool inventoryFetchCompleted() const;
     bool inventoryFetchInProgress() const;
+    S32 getLoadedUserItemCount() const;
+    S32 getLoadedUserFolderCount() const;
+    S32 getQueuedFolderFetchCount() const;
+    S32 getInFlightFetchCount() const;
+    S32 getUnknownVersionFolderCount() const;
     F32 getInitialFetchDuration() const { return mInitialFetchDuration; }
 
     void findLostItems();
@@ -78,6 +83,9 @@ public:
 
     bool isBulkFetchProcessingComplete() const;
     void setAllFoldersFetched();
+    void finishOrRestartBulkFetch();
+    void noteFolderFetchInFlight(const LLUUID& id);
+    void clearFolderFetchInFlight(const LLUUID& id);
 
     typedef std::function<void()> folders_fetched_callback_t;
     boost::signals2::connection setFetchCompletionCallback(folders_fetched_callback_t cb);
@@ -122,6 +130,8 @@ protected:
 
 private:
     void markFetchStarted();
+    void requeueUserInventoryRoot();
+    bool isUserInventoryFolder(const LLUUID& id) const;
 
     bool mRecursiveInventoryFetchStarted;
     bool mRecursiveLibraryFetchStarted;
@@ -145,6 +155,9 @@ private:
     fetch_queue_t mFetchItemQueue;
     uuid_set_t mForceFetchSet;
     std::list<LLUUID> mExpectedFolderIds; // for debug, should this track time?
+    mutable S32 mUnknownVersionFolderCount;
+    mutable U32 mUnknownVersionFolderCountFrame;
+    bool mUserInventoryRestartWaiting;
     // <FS:ND> For legacy inventory
     bool mTimelyFetchPending;
     S32 mNumFetchRetries;
