@@ -202,7 +202,9 @@ LLInventoryModelBackgroundFetch::LLInventoryModelBackgroundFetch():
     mRecursiveInventoryFetchStarted(false),
     mRecursiveLibraryFetchStarted(false),
     mRecursiveMarketplaceFetchStarted(false),
-    mMinTimeBetweenFetches(0.3f)
+    mMinTimeBetweenFetches(0.3f),
+    mUnknownVersionFolderCount(0),
+    mUnknownVersionFolderCountFrame(U32_MAX)
 {}
 
 void LLInventoryModelBackgroundFetch::markFetchStarted()
@@ -254,7 +256,7 @@ bool LLInventoryModelBackgroundFetch::inventoryFetchCompleted() const
     return inventoryFetchStarted()
         && gInventory.isInventoryUsable()
         && fetchQueueContainsNoDescendentsOf(gInventory.getRootFolderID())
-        && mFetchFolderCount <= 0
+        && getInFlightFetchCount() == 0
         && getUnknownVersionFolderCount() == 0;
 }
 
@@ -361,9 +363,16 @@ void LLInventoryModelBackgroundFetch::finishOrRestartBulkFetch()
 
 S32 LLInventoryModelBackgroundFetch::getUnknownVersionFolderCount() const
 {
+    const U32 frame = LLFrameTimer::getFrameCount();
+    if (mUnknownVersionFolderCountFrame == frame)
+    {
+        return mUnknownVersionFolderCount;
+    }
     const LLUUID& root_id = gInventory.getRootFolderID();
     if (root_id.isNull())
     {
+        mUnknownVersionFolderCount = 0;
+        mUnknownVersionFolderCountFrame = frame;
         return 0;
     }
     S32 count = 0;
@@ -383,6 +392,8 @@ S32 LLInventoryModelBackgroundFetch::getUnknownVersionFolderCount() const
             ++count;
         }
     }
+    mUnknownVersionFolderCount = count;
+    mUnknownVersionFolderCountFrame = frame;
     return count;
 }
 
