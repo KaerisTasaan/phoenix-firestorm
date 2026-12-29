@@ -81,97 +81,28 @@ stop_gateway() {
 start_gateway() {
     nohup /usr/local/bin/supergateway --config "$GATEWAY_CONFIG" >>"$GATEWAY_LOG" 2>&1 &
     wait_port "$GATEWAY_PORT" "Inventory gateway" 10
+    wait_port 9063 "Inventory LEAP" 10
 }
 
 binary_stamp() {
     sha256sum "$PLAYWRIGHT_PROXY" "$WORKFLOW_MCP" | awk '{print $1}' | paste -sd' ' -
 }
 
+inspector() {
+    npx -y @modelcontextprotocol/inspector --cli --quiet --format json "$@" >/dev/null 2>&1
+}
+
 stack_ok() {
-    python3 - "$GATEWAY_PORT" <<'PY'
-import json
-import sys
-import urllib.error
-import urllib.request
-
-port = sys.argv[1]
-base = f"http://127.0.0.1:{port}"
-
-
-def post(url, payload, session=None):
-    data = json.dumps(payload).encode()
-    headers = {
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-    }
-    if session:
-        headers["Mcp-Session-Id"] = session
-    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=8) as resp:
-        body = resp.read().decode()
-        session_id = resp.headers.get("Mcp-Session-Id") or resp.headers.get("mcp-session-id")
-        return session_id, body
-
-
-def parse(body):
-    for line in body.splitlines():
-        if line.startswith("data:"):
-            return json.loads(line[5:].strip())
-    return json.loads(body) if body.strip() else {}
-
-
-def ready(path, call=None):
-    url = f"{base}{path}"
-    session, body = post(
-        url,
-        {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2025-03-26",
-                "capabilities": {},
-                "clientInfo": {"name": "stack-check", "version": "1.0.0"},
-            },
-        },
-    )
-    result = parse(body)
-    if "result" not in result:
-        raise RuntimeError(path)
-    post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
-    if call is None:
-        _, body = post(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, session)
-        result = parse(body)
-        if "result" not in result or "tools" not in result["result"]:
-            raise RuntimeError(path)
-        return
-    _, body = post(
-        url,
-        {
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "tools/call",
-            "params": {"name": call[0], "arguments": call[1]},
-        },
-        session,
-    )
-    result = parse(body)
-    if "result" not in result or result["result"].get("isError"):
-        raise RuntimeError(path)
-
-
-try:
-    ready("/inventory/mcp")
-    ready("/playwright/mcp", ("browser_tabs", {"action": "list"}))
-    ready("/workflow/mcp")
-except (RuntimeError, urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
-    sys.exit(1)
-PY
+    port_open 9063 || return 1
+    inspector "http://127.0.0.1:${GATEWAY_PORT}/workflow/mcp" \
+        --method tools/list || return 1
+    inspector "http://127.0.0.1:${GATEWAY_PORT}/playwright/mcp" \
+        --method tools/call --tool-name browser_tabs --tool-arg action=list || return 1
 }
 
 wait_stack() {
     local _
-    for _ in $(seq 1 30); do
+    for _ in $(seq 1 10); do
         if stack_ok; then
             return 0
         fi
