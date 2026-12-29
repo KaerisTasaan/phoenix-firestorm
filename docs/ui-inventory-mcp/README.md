@@ -18,6 +18,8 @@ The caller supplies inventory IDs and names. The viewer finds the live list row 
 ## Current code location
 
 `LLInventoryListener` registers the shipped read commands and the scoped inventory commands listed in [stage-1-readonly-contract.md](stage-1-readonly-contract.md).
+User Inventory fetch and the `getLoadState` field change are in [inventory-fetch.md](inventory-fetch.md).
+Inventory session draw is in [session-draw.md](session-draw.md).
 
 Session commands live on `LLPanelLogin`, `LLStartUp`, `LLAppViewer`, `LLAgent`, and `LLNotifications`.
 
@@ -25,6 +27,7 @@ Firestorm C++ has no MCP types, files, or method names.
 
 The default `LeapCommand` starts `'/usr/local/bin/outleap-agent'`.
 The default `FSAutorespondMode` is on.
+The default `HeadlessClient` is on.
 
 ## Build baseline
 

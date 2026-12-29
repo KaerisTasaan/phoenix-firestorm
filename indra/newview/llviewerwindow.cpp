@@ -2056,9 +2056,13 @@ LLViewerWindow::LLViewerWindow(const Params& p)
     }
     else if (!LLViewerShaderMgr::sInitialized)
     {
-        //immediately initialize shaders
-        LLViewerShaderMgr::sInitialized = true;
-        LLViewerShaderMgr::instance()->setShaders();
+        // HeadlessClient creates a window with GL off. Shader load then aborts.
+        if (!gHeadlessClient)
+        {
+            //immediately initialize shaders
+            LLViewerShaderMgr::sInitialized = true;
+            LLViewerShaderMgr::instance()->setShaders();
+        }
     }
 
     if (!LLAppViewer::instance()->restoreErrorTrap())
