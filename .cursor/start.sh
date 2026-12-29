@@ -100,8 +100,9 @@ check_mcp() {
     local output status
     if output=$(inspector "$@" 2>&1); then
         return 0
+    else
+        status=$?
     fi
-    status=$?
     STACK_FAIL="$name"
     if [[ "$status" -eq 124 || "$status" -eq 137 ]]; then
         STACK_ERR="Inspector timed out."
