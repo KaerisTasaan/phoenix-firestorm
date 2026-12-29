@@ -204,7 +204,8 @@ LLInventoryModelBackgroundFetch::LLInventoryModelBackgroundFetch():
     mRecursiveMarketplaceFetchStarted(false),
     mMinTimeBetweenFetches(0.3f),
     mUnknownVersionFolderCount(0),
-    mUnknownVersionFolderCountFrame(U32_MAX)
+    mUnknownVersionFolderCountFrame(U32_MAX),
+    mUserInventoryRestartWaiting(false)
 {}
 
 void LLInventoryModelBackgroundFetch::markFetchStarted()
@@ -417,6 +418,23 @@ void LLInventoryModelBackgroundFetch::requeueUserInventoryRoot()
             return;
         }
     }
+    if (!mUserInventoryRestartWaiting)
+    {
+        mUserInventoryRestartWaiting = true;
+        mFetchTimer.reset();
+        markFetchStarted();
+        mFolderFetchActive = true;
+        gIdleCallbacks.addFunction(&LLInventoryModelBackgroundFetch::backgroundFetchCB, nullptr);
+        return;
+    }
+    if (mFetchTimer.getElapsedTimeF32() <= mMinTimeBetweenFetches)
+    {
+        markFetchStarted();
+        mFolderFetchActive = true;
+        gIdleCallbacks.addFunction(&LLInventoryModelBackgroundFetch::backgroundFetchCB, nullptr);
+        return;
+    }
+    mUserInventoryRestartWaiting = false;
     if (LLViewerInventoryCategory* root = gInventory.getCategory(root_id))
     {
         if (root->getFetching() == LLViewerInventoryCategory::FETCH_FAILED)

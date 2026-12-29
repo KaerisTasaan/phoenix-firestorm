@@ -20,6 +20,8 @@ User Inventory is complete when every user Inventory folder has a known version,
 
 When recursive user Inventory fetch has started, no folder fetch is queued, no folder fetch is in flight, and at least one user Inventory folder still has an unknown version, background fetch starts user Inventory fetch again.
 
+Background fetch waits 0.3 seconds before it starts user Inventory fetch again.
+
 A delayed or failed inventory reply leaves that folder eligible for a later fetch.
 
 `getLoadState` keeps its current inputs. A call with no `folder_id` and no `item_id` stays a read.
