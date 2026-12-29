@@ -1930,6 +1930,13 @@ void BGFolderHttpHandler::processFailure(LLCore::HttpStatus status, LLCore::Http
         // Too large, split into two if possible
         if (gDisconnected || LLApp::isExiting())
         {
+            LLInventoryModelBackgroundFetch* fetcher = LLInventoryModelBackgroundFetch::getInstance();
+            for (LLSD::array_const_iterator folder_it = mRequestSD["folders"].beginArray();
+                 folder_it != mRequestSD["folders"].endArray();
+                 ++folder_it)
+            {
+                fetcher->clearFolderFetchInFlight((*folder_it)["folder_id"].asUUID());
+            }
             return;
         }
 
@@ -1937,6 +1944,13 @@ void BGFolderHttpHandler::processFailure(LLCore::HttpStatus status, LLCore::Http
         if (url.empty())
         {
             LL_WARNS(LOG_INV) << "Failed to get AIS2 cap" << LL_ENDL;
+            LLInventoryModelBackgroundFetch* fetcher = LLInventoryModelBackgroundFetch::getInstance();
+            for (LLSD::array_const_iterator folder_it = mRequestSD["folders"].beginArray();
+                 folder_it != mRequestSD["folders"].endArray();
+                 ++folder_it)
+            {
+                fetcher->clearFolderFetchInFlight((*folder_it)["folder_id"].asUUID());
+            }
             return;
         }
 
@@ -2046,6 +2060,7 @@ void BGFolderHttpHandler::processFailure(const char* const reason, LLCore::HttpR
             LLSD folder_sd(*folder_it);
             LLUUID folder_id(folder_sd["folder_id"].asUUID());
             const bool recursive = getIsRecursive(folder_id);
+            fetcher->clearFolderFetchInFlight(folder_id);
             fetcher->addRequestAtFront(folder_id, recursive, true);
         }
     }
