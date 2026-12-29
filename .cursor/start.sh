@@ -231,7 +231,7 @@ if [[ ! -x /usr/local/bin/google-chrome ]]; then
 fi
 
 if [[ -z "$MCP_SRC" || -z "$PLAYWRIGHT_PROXY_BUILD" || -z "$WORKFLOW_MCP_BUILD" ]]; then
-    printf 'MCP source checkout is missing.\n' >&2
+    printf 'Set MCP_SRC, PLAYWRIGHT_PROXY_BUILD, and WORKFLOW_MCP_BUILD.\n' >&2
     exit 1
 fi
 
