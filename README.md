@@ -26,7 +26,7 @@ Related forks:
 
 This `fork` branch adds the LEAP inventory, login, quit, and session commands. The command list is in [docs/ui-inventory-mcp/stage-1-readonly-contract.md](docs/ui-inventory-mcp/stage-1-readonly-contract.md).
 
-`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. Boot git setup returns those repositories to their default branches. `.cursor/start.sh` then checks out both `origin/fork` branches, starts Chrome and Playwright MCP, and starts the gateway with inventory, Playwright, and workflow sessions. Start exits 0 only when those three sessions answer.
+`.cursor/install.sh` checks out `phoenix-firestorm` `origin/fork` and `outleap` `origin/fork`. It installs outleap `fork` into `/agent/repos/outleap/.venv` and builds the fork viewer with `ReleaseFS_open`, AVX2 on, OpenSim off, and channel `Firestorm-Releasex64`. Boot git setup returns those repositories to their default branches. `.cursor/start.sh` then checks out both `origin/fork` branches, starts Chrome and Playwright MCP, and starts the gateway with inventory, Playwright, and workflow sessions. Start exits 0 only when inventory `tools/list`, workflow `tools/list`, and Playwright `browser_tabs` list answer.
 
 The upstream Firestorm notes follow.
 
