@@ -89,14 +89,42 @@ binary_stamp() {
 }
 
 inspector() {
-    npx -y @modelcontextprotocol/inspector --cli --quiet --format json "$@" >/dev/null 2>&1
+    timeout --kill-after=5 30 \
+        npx -y @modelcontextprotocol/inspector --cli --quiet --format json \
+        --connect-timeout 15000 "$@"
+}
+
+check_mcp() {
+    local name="$1"
+    shift
+    local output status
+    if output=$(inspector "$@" 2>&1); then
+        return 0
+    fi
+    status=$?
+    STACK_FAIL="$name"
+    if [[ "$status" -eq 124 || "$status" -eq 137 ]]; then
+        STACK_ERR="Inspector timed out."
+        if [[ -n "$output" ]]; then
+            STACK_ERR="${STACK_ERR} ${output}"
+        fi
+    elif [[ -n "$output" ]]; then
+        STACK_ERR="$output"
+    else
+        STACK_ERR="Inspector gave no error text."
+    fi
+    return 1
 }
 
 stack_ok() {
-    port_open 9063 || return 1
-    inspector "http://127.0.0.1:${GATEWAY_PORT}/workflow/mcp" \
+    check_mcp inventory --protocol-era modern \
+        "http://127.0.0.1:${GATEWAY_PORT}/inventory/mcp" \
         --method tools/list || return 1
-    inspector "http://127.0.0.1:${GATEWAY_PORT}/playwright/mcp" \
+    check_mcp workflow \
+        "http://127.0.0.1:${GATEWAY_PORT}/workflow/mcp" \
+        --method tools/list || return 1
+    check_mcp playwright \
+        "http://127.0.0.1:${GATEWAY_PORT}/playwright/mcp" \
         --method tools/call --tool-name browser_tabs --tool-arg action=list || return 1
 }
 
@@ -258,6 +286,10 @@ if ! wait_stack; then
     stop_gateway
     start_gateway
     if ! wait_stack; then
+        if [[ -n "${STACK_FAIL:-}" ]]; then
+            printf '%s check failed.\n' "$STACK_FAIL" >&2
+            printf '%s\n' "$STACK_ERR" >&2
+        fi
         printf 'MCP stack is not working.\n' >&2
         exit 1
     fi
