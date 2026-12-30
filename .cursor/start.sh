@@ -23,7 +23,7 @@ GATEWAY_PORT="${GATEWAY_PORT:-8000}"
 
 export PATH="/usr/local/bin:${PATH}"
 export DISPLAY="${DISPLAY:-:1}"
-export XAUTHORITY="${XAUTHORITY:-/home/ubuntu/.Xauthority}"
+export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
 
 port_open() {
     (echo >/dev/tcp/127.0.0.1/"$1") >/dev/null 2>&1
