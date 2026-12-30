@@ -29,6 +29,7 @@
 #include "llpanelloginlistener.h"
 
 #include "llbutton.h"
+#include "llleapdisconnect.h"
 #include "llstartup.h"
 #include "llviewerwindow.h"
 #include "llview.h"
@@ -58,6 +59,10 @@ LLPanelLoginListener::LLPanelLoginListener(LLPanelLogin* instance):
 void LLPanelLoginListener::commitLogin(const LLSD& data) const
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     const EStartupState state = LLStartUp::getStartupState();
     response["startup_state"] = LLStartUp::getStartupStateString();
 

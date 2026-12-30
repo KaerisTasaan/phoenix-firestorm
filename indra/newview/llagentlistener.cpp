@@ -31,6 +31,7 @@
 #include "llagentlistener.h"
 
 #include "llagent.h"
+#include "llleapdisconnect.h"
 #include "llstartup.h"
 #include "llagentcamera.h"
 #include "llavatarname.h"
@@ -938,6 +939,10 @@ namespace
 void LLAgentListener::setAutorespond(LLSD const& event_data)
 {
     Response response(LLSD(), event_data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_until_ready(response))
     {
         return;
@@ -962,6 +967,10 @@ void LLAgentListener::setAutorespond(LLSD const& event_data)
 void LLAgentListener::setUnavailable(LLSD const& event_data)
 {
     Response response(LLSD(), event_data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_until_ready(response))
     {
         return;
@@ -986,6 +995,10 @@ void LLAgentListener::setUnavailable(LLSD const& event_data)
 void LLAgentListener::setAutorespondReply(LLSD const& event_data)
 {
     Response response(LLSD(), event_data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_until_ready(response))
     {
         return;
@@ -1008,6 +1021,10 @@ void LLAgentListener::setAutorespondReply(LLSD const& event_data)
 void LLAgentListener::setUnavailableReply(LLSD const& event_data)
 {
     Response response(LLSD(), event_data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_until_ready(response))
     {
         return;
@@ -1044,6 +1061,10 @@ void LLAgentListener::getRlvSaved(LLSD const& event_data)
 void LLAgentListener::getRlvLive(LLSD const& event_data)
 {
     Response response(LLSD(), event_data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     response["result"] = "completed";
     response["rlv_live"] = rlv_handler_t::isEnabled();
 }
@@ -1051,6 +1072,10 @@ void LLAgentListener::getRlvLive(LLSD const& event_data)
 void LLAgentListener::setRlvSaved(LLSD const& event_data)
 {
     Response response(LLSD(), event_data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_until_ready(response))
     {
         return;

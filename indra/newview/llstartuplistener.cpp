@@ -35,6 +35,7 @@
 // external library headers
 // other Linden headers
 #include "llcallbacklist.h"
+#include "llleapdisconnect.h"
 #include "llstartup.h"
 #include "lltimer.h"
 #include "stringize.h"
@@ -89,12 +90,18 @@ void LLStartupListener::getStartupState(const LLSD& event) const
     Response response(LLSD(), event);
     response["result"] = "completed";
     response["startup_state"] = LLStartUp::getStartupStateString();
+    response["disconnected"] = leapViewerDisconnected();
 }
 
 void LLStartupListener::waitReady(const LLSD& event) const
 {
     auto response = std::make_shared<Response>(LLSD(), event);
     F64 timeout = 120.0;
+    if (leapRejectIfDisconnected(*response))
+    {
+        return;
+    }
+
     if (event.has("timeout_seconds"))
     {
         timeout = event["timeout_seconds"].asReal();
@@ -116,6 +123,10 @@ void LLStartupListener::waitReady(const LLSD& event) const
     const F64 deadline = LLTimer::getElapsedSeconds() + timeout;
     doOnIdleRepeating([response, deadline]()
     {
+        if (leapRejectIfDisconnected(*response))
+        {
+            return true;
+        }
         (*response)["startup_state"] = LLStartUp::getStartupStateString();
         if (LLStartUp::getStartupState() == STATE_STARTED)
         {

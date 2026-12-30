@@ -515,6 +515,7 @@ set(viewer_SOURCE_FILES
     llkeyconflict.cpp
     lllandmarkactions.cpp
     lllandmarklist.cpp
+    llleapdisconnect.cpp
     lllegacyatmospherics.cpp
     lllistcontextmenu.cpp
     lllistview.cpp
@@ -1389,6 +1390,7 @@ set(viewer_HEADER_FILES
     llkeyconflict.h
     lllandmarkactions.h
     lllandmarklist.h
+    llleapdisconnect.h
     lllightconstants.h
     lllistcontextmenu.h
     lllistview.h
