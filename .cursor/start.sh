@@ -209,7 +209,8 @@ if ! port_open "$PLAYWRIGHT_PORT"; then
     nohup npx -y @playwright/mcp@0.0.88 --port "$PLAYWRIGHT_PORT" --host 127.0.0.1 \
         --cdp-endpoint="http://127.0.0.1:${CDP_PORT}" \
         --shared-browser-context \
-        --snapshot-boxes >"$PLAYWRIGHT_LOG" 2>&1 &
+        --codegen none \
+        --snapshot-mode none >"$PLAYWRIGHT_LOG" 2>&1 &
 fi
 wait_port "$PLAYWRIGHT_PORT" "Playwright MCP" 30
 
