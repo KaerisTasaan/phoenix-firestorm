@@ -45,6 +45,7 @@
 #include "llinventorymodel.h"
 #include "llinventorymodelbackgroundfetch.h"
 #include "llinventorypanel.h"
+#include "llleapdisconnect.h"
 #include "llleapownedprompts.h"
 #include "lllineeditor.h"
 #include "llmath.h"
@@ -2055,6 +2056,10 @@ void LLInventoryListener::collectDescendantsIf(LLSD const &data)
 void LLInventoryListener::openPanel(LLSD const &data)
 {
     ResponsePtr response = std::make_shared<Response>(LLSD(), data);
+    if (leapRejectIfDisconnected(*response))
+    {
+        return;
+    }
     wait_until(response, UI_WAIT_SECONDS, [](Response& reply)
     {
         LLFloaterReg::showInstance("inventory");
@@ -2081,6 +2086,10 @@ void LLInventoryListener::openPanel(LLSD const &data)
 void LLInventoryListener::getUIState(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     U32 max_rows = MAX_UI_STATE_ROWS;
     if (data.has("max_rows"))
     {
@@ -2113,6 +2122,10 @@ void LLInventoryListener::getUIState(LLSD const &data)
 void LLInventoryListener::getRoot(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     const LLUUID root = gInventory.getRootFolderID();
     if (root.isNull())
     {
@@ -2126,6 +2139,10 @@ void LLInventoryListener::getRoot(LLSD const &data)
 void LLInventoryListener::getUserItemsInfo(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     uuid_vec_t ids = LLSDParam<uuid_vec_t>(data["item_ids"]);
     LLSD items = LLSD::emptyArray();
     for (const LLUUID& id : ids)
@@ -2151,6 +2168,10 @@ void LLInventoryListener::getUserItemsInfo(LLSD const &data)
 void LLInventoryListener::getUserDirectDescendants(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     const LLUUID folder_id(data["folder_id"].asUUID());
     if (!require_user_id(response, folder_id, "folder_id"))
     {
@@ -2234,6 +2255,10 @@ void LLInventoryListener::getUserDirectDescendants(LLSD const &data)
 void LLInventoryListener::expandFolder(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_open_continuation(response))
     {
         return;
@@ -2264,6 +2289,10 @@ void LLInventoryListener::expandFolder(LLSD const &data)
 void LLInventoryListener::collapseFolder(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_open_continuation(response))
     {
         return;
@@ -2294,6 +2323,10 @@ void LLInventoryListener::collapseFolder(LLSD const &data)
 void LLInventoryListener::setFilter(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_open_continuation(response))
     {
         return;
@@ -2327,6 +2360,10 @@ void LLInventoryListener::setFilter(LLSD const &data)
 void LLInventoryListener::setTab(LLSD const &data)
 {
     ResponsePtr response = std::make_shared<Response>(LLSD(), data);
+    if (leapRejectIfDisconnected(*response))
+    {
+        return;
+    }
     const std::string requested = data["tab"].asString();
     auto showed = std::make_shared<bool>(false);
     wait_until(response, UI_WAIT_SECONDS, [requested, showed](Response& reply)
@@ -2409,6 +2446,10 @@ void LLInventoryListener::setTab(LLSD const &data)
 void LLInventoryListener::getLoadState(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     set_result(response, "completed");
     response["user_inventory"] = user_fetch_state();
     LLPanelMainInventory* panel = find_main_panel();
@@ -2456,6 +2497,10 @@ void LLInventoryListener::getLoadState(LLSD const &data)
 void LLInventoryListener::setSort(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_open_continuation(response))
     {
         return;
@@ -2558,6 +2603,10 @@ void LLInventoryListener::setSort(LLSD const &data)
 static void run_selection(LLSD const& data, bool replace, bool remove)
 {
     auto response = std::make_shared<LLEventAPI::Response>(LLSD(), data);
+    if (leapRejectIfDisconnected(*response))
+    {
+        return;
+    }
     uuid_vec_t ids = LLSDParam<uuid_vec_t>(data["object_ids"]);
     wait_until(response, UI_WAIT_SECONDS, [ids, replace, remove](LLEventAPI::Response& reply)
     {
@@ -2626,6 +2675,10 @@ void LLInventoryListener::removeFromSelection(LLSD const &data)
 void LLInventoryListener::openMenu(LLSD const &data)
 {
     ResponsePtr response = std::make_shared<Response>(LLSD(), data);
+    if (leapRejectIfDisconnected(*response))
+    {
+        return;
+    }
     std::string kind = data.has("menu") ? data["menu"].asString() : "context";
     LLStringUtil::toLower(kind);
     wait_until(response, UI_WAIT_SECONDS, [kind](Response& reply)
@@ -2677,6 +2730,10 @@ void LLInventoryListener::openMenu(LLSD const &data)
 void LLInventoryListener::getContextActions(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     LLPanelMainInventory* panel = find_main_panel();
     const std::string token = data["menu_token"].asString();
     if (!menu_token_matches(token, panel))
@@ -2699,6 +2756,10 @@ void LLInventoryListener::getContextActions(LLSD const &data)
 void LLInventoryListener::invokeContextAction(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_open_continuation(response))
     {
         return;
@@ -2801,6 +2862,10 @@ void LLInventoryListener::invokeContextAction(LLSD const &data)
 void LLInventoryListener::closeMenu(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (data.has("menu_token") && sMenu.token.notNull() && data["menu_token"].asString() != sMenu.token.asString())
     {
         set_result(response, "stale", "menu token does not match the live menu");
@@ -2813,6 +2878,10 @@ void LLInventoryListener::closeMenu(LLSD const &data)
 void LLInventoryListener::continueAction(LLSD const &data)
 {
     ResponsePtr response = std::make_shared<Response>(LLSD(), data);
+    if (leapRejectIfDisconnected(*response))
+    {
+        return;
+    }
     const LLUUID continuation_id(data["continuation_id"].asUUID());
     clear_closed_continuation();
     if (sContinuation.continuation_id.isNull() || continuation_id != sContinuation.continuation_id)
@@ -3038,6 +3107,10 @@ static void run_named_menu_write(LLSD const& data,
                                  bool paste_like)
 {
     auto response = std::make_shared<LLEventAPI::Response>(LLSD(), data);
+    if (leapRejectIfDisconnected(*response))
+    {
+        return;
+    }
     auto wrote = std::make_shared<bool>(false);
     wait_until(response, UI_WAIT_SECONDS, [data, action_id, select_id, arguments, paste_like, wrote](LLEventAPI::Response& reply)
     {
@@ -3125,6 +3198,10 @@ static void run_named_menu_write(LLSD const& data,
 void LLInventoryListener::renameObject(LLSD const &data)
 {
     ResponsePtr response = std::make_shared<Response>(LLSD(), data);
+    if (leapRejectIfDisconnected(*response))
+    {
+        return;
+    }
     const LLUUID object_id(data["object_id"].asUUID());
     const std::string name = data["name"].asString();
     struct RenameJob
@@ -3295,6 +3372,10 @@ void LLInventoryListener::renameObject(LLSD const &data)
 void LLInventoryListener::createFolder(LLSD const &data)
 {
     ResponsePtr response = std::make_shared<Response>(LLSD(), data);
+    if (leapRejectIfDisconnected(*response))
+    {
+        return;
+    }
     const std::string name = data["name"].asString();
     const LLUUID folder_id = data.has("folder_id") ? data["folder_id"].asUUID() : LLUUID::null;
     struct CreateJob
@@ -3484,6 +3565,10 @@ void LLInventoryListener::createFolder(LLSD const &data)
 void LLInventoryListener::deleteSelection(LLSD const &data)
 {
     ResponsePtr response = std::make_shared<Response>(LLSD(), data);
+    if (leapRejectIfDisconnected(*response))
+    {
+        return;
+    }
     const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
     auto committed = std::make_shared<bool>(false);
     auto sources = std::make_shared<uuid_vec_t>();
@@ -3634,6 +3719,10 @@ void LLInventoryListener::deleteSelection(LLSD const &data)
 static void run_clipboard_write(LLSD const& data, const char* action_id, bool cut)
 {
     ResponsePtr response = std::make_shared<LLEventAPI::Response>(LLSD(), data);
+    if (leapRejectIfDisconnected(*response))
+    {
+        return;
+    }
     auto wrote = std::make_shared<bool>(false);
     auto bound = std::make_shared<uuid_vec_t>();
     const LLSD arguments = data.has("arguments") ? data["arguments"] : LLSD();
@@ -3781,6 +3870,10 @@ void LLInventoryListener::unprotectFolder(LLSD const &data)
 void LLInventoryListener::getPermissions(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     const LLUUID object_id(data["object_id"].asUUID());
     if (!require_user_id(response, object_id, "object_id"))
     {
@@ -3820,6 +3913,10 @@ void LLInventoryListener::getPermissions(LLSD const &data)
 void LLInventoryListener::resolveLink(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     const LLUUID object_id(data["object_id"].asUUID());
     if (!require_user_id(response, object_id, "object_id"))
     {
@@ -3968,6 +4065,10 @@ bool LLFilteredCollector::checkagainstLinks(LLInventoryCategory *cat, LLInventor
 void LLInventoryListener::getLinkReplaceState(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     std::string reason;
     LLFloaterLinkReplace* floater = find_link_replace(reason);
     if (!floater)
@@ -3982,6 +4083,10 @@ void LLInventoryListener::getLinkReplaceState(LLSD const &data)
 void LLInventoryListener::setLinkReplaceSource(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_open_continuation(response))
     {
         return;
@@ -4010,6 +4115,10 @@ void LLInventoryListener::setLinkReplaceSource(LLSD const &data)
 void LLInventoryListener::setLinkReplaceTarget(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_open_continuation(response))
     {
         return;
@@ -4038,6 +4147,10 @@ void LLInventoryListener::setLinkReplaceTarget(LLSD const &data)
 void LLInventoryListener::setLinkReplaceDeleteOnly(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_open_continuation(response))
     {
         return;
@@ -4066,6 +4179,10 @@ void LLInventoryListener::setLinkReplaceDeleteOnly(LLSD const &data)
 void LLInventoryListener::refreshLinkReplace(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_open_continuation(response))
     {
         return;
@@ -4089,6 +4206,10 @@ void LLInventoryListener::refreshLinkReplace(LLSD const &data)
 void LLInventoryListener::startLinkReplace(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_open_continuation(response))
     {
         return;
@@ -4134,6 +4255,10 @@ void LLInventoryListener::startLinkReplace(LLSD const &data)
 void LLInventoryListener::stopLinkReplace(LLSD const &data)
 {
     Response response(LLSD(), data);
+    if (leapRejectIfDisconnected(response))
+    {
+        return;
+    }
     if (reject_open_continuation(response))
     {
         return;

@@ -59,6 +59,18 @@ Scoped commands reject a Library UUID. Shipped reads stay unscoped.
 - Pump `LLAgent`: `setAutorespond` with `enabled`, `setUnavailable` with `enabled`, `setAutorespondReply` with `message`, `setUnavailableReply` with `message`, `getRlvSaved`, `getRlvLive`, `setRlvSaved` with `enabled`. Each write rejects a viewer that is not ready. `setAutorespond` and `setUnavailable` reject a missing `enabled`. `setAutorespondReply` and `setUnavailableReply` reject a missing `message`. `setUnavailableReply` writes `DoNotDisturbModeResponse` and sets `DoNotDisturbResponseChanged` when the text differs from the localized default. `getRlvSaved` returns the Global `RestrainedLove` save value. `getRlvLive` returns `RlvHandler::isEnabled()`. `setRlvSaved` writes `RestrainedLove` and returns the save value. While Unavailable is on, an incoming IM uses the Unavailable reply.
 - Pump `LLNotifications`: `listChannelNotifications` with `channel`, `respondWithReply` with `uuid`. `respond`, `respondWithReply`, and a `forward` listener with `respond` set refuse a prompt owned by inventory or quit. A `forward` listener with `respond` set also leaves a new prompt open while inventory or quit is claiming it. `respondWithReply` returns `stale` when the notification is not open.
 
+## Mid-session logout
+
+`getStartupState` returns `disconnected` (`gDoDisconnect || gDisconnected`) beside `startup_state`.
+
+When `disconnected` is true, fork LEAP rejects each scoped inventory command, `waitReady`, `getRlvLive`, `setAutorespond`, `setUnavailable`, `setAutorespondReply`, `setUnavailableReply`, and `setRlvSaved`. The reply is `result` `rejected`, `reason` `viewer is disconnected`, and `disconnected` true.
+
+`FSPanelLogin` owns `LLPanelLoginListener`. Login closes that panel and destroys that listener. `commitLogin` cannot reply while the viewer is disconnected.
+
+`getStartupState`, `getRlvSaved`, `listChannelNotifications`, `respondWithReply`, `userQuit`, and `continueQuit` stay allowed while disconnected.
+
+Shipped reads stay unchanged.
+
 ## Reply result
 
 Every new command reply carries `result`:
