@@ -91,7 +91,7 @@ binary_stamp() {
 inspector() {
     timeout --kill-after=5 30 \
         npx -y @modelcontextprotocol/inspector --cli --quiet --format json \
-        --connect-timeout 15000 "$@"
+        --connect-timeout 15000 --protocol-era modern "$@"
 }
 
 check_mcp() {
@@ -118,7 +118,7 @@ check_mcp() {
 }
 
 stack_ok() {
-    check_mcp inventory --protocol-era modern \
+    check_mcp inventory \
         "http://127.0.0.1:${GATEWAY_PORT}/inventory/mcp" \
         --method tools/list || return 1
     check_mcp workflow \
