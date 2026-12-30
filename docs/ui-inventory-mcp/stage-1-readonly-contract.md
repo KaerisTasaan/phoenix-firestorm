@@ -63,7 +63,9 @@ Scoped commands reject a Library UUID. Shipped reads stay unscoped.
 
 `getStartupState` returns `disconnected` (`gDoDisconnect || gDisconnected`) beside `startup_state`.
 
-When `disconnected` is true, fork LEAP rejects each scoped inventory command, `commitLogin`, `waitReady`, `getRlvLive`, `setAutorespond`, `setUnavailable`, `setAutorespondReply`, `setUnavailableReply`, and `setRlvSaved`. The reply is `result` `rejected`, `reason` `viewer is disconnected`, and `disconnected` true.
+When `disconnected` is true, fork LEAP rejects each scoped inventory command, `waitReady`, `getRlvLive`, `setAutorespond`, `setUnavailable`, `setAutorespondReply`, `setUnavailableReply`, and `setRlvSaved`. The reply is `result` `rejected`, `reason` `viewer is disconnected`, and `disconnected` true.
+
+`FSPanelLogin` owns `LLPanelLoginListener`. Login closes that panel and destroys that listener. `commitLogin` cannot reply while the viewer is disconnected.
 
 `getStartupState`, `getRlvSaved`, `listChannelNotifications`, `respondWithReply`, `userQuit`, and `continueQuit` stay allowed while disconnected.
 
